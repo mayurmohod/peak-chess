@@ -8,9 +8,10 @@
 
 The server serves the game from `public/` and uses Socket.IO for private rooms and synchronized gameplay.
 
-## Random event: Roulette
-- In online timed games, the server accumulates active clock time separately for each player.
-- Every 30 seconds of that player's own clock consumption, the server starts a roulette event for both players.
+## Random event scheduler (V2.1)
+- Online rooms: the server accumulates active turn time separately for each player. Every 30 seconds of that player's own active time, it starts a random event for both players.
+- Local matches: the browser independently tracks each side's own active turn time and starts a random event after every 30 seconds, including when the chess clock is set to Unlimited.
+- Both players see the event cinematic/interface. The affected player makes any required choice.
 - Both players see the same roulette animation and result. Only the affected player can choose red/black.
 - A correct prediction lets that player choose an opposing pawn to remove. An incorrect prediction causes a random own pawn to be removed.
 - Both clients receive the same server-authorized board-square update. The event pauses both local clocks while it is active.
@@ -20,9 +21,9 @@ The server serves the game from `public/` and uses Socket.IO for private rooms a
 
 
 ## Random event 2: Tsunami
-- The server randomly selects between Roulette and Tsunami when a 30-second clock-loss event triggers (currently equal chance).
+- The random event scheduler selects equally among Roulette, Tsunami, Blood Oath (Sacrifice), and Gravity Failure (25% each).
 - Both players see the tsunami cinematic. The affected player loses one eligible piece temporarily.
-- Piece selection is weighted: Pawn 50%, Knight 20%, Bishop 20%, Queen 10%. Rooks and Kings are never selected.
+- Piece selection is weighted: Pawn 50%, Knight 15%, Bishop 15%, Rook 15%, Queen 5%. Kings are never selected.
 - The affected piece returns after that same player's next three completed moves; opponent moves do not count.
 - The event pauses both clocks and blocks moves until the tsunami animation finishes.
 
