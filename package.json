@@ -1,0 +1,8 @@
+{
+  "name": "ability-chess",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chess with cumulative movement abilities and online invite rooms",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "express": "^4.21.2", "socket.io": "^4.8.1" }
+}
