@@ -41,6 +41,7 @@
   let roomReady = false;
   let eventPaused=false, activeRandomEvent=null;
   const tsunamiExiles = new Map();
+  let queuedBoardEffects=[];
   const localEventProgress={w:0,b:0};
   let localEventSequence=0, localEventSavedColor='w';
   const names = {w:'White',b:'Black'};
@@ -158,7 +159,7 @@
       socket.on('gravityTeleport',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;playGravityTeleport(data);});
       socket.on('gravityResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventOutcome').textContent='GRAVITY COLLAPSED';$('eventMessage').textContent=data.reason==='no-pieces'?'No living piece was available to move.':'No empty square was available for the teleport.';setTimeout(()=>closeGravityEvent(data.id),2200);});
       socket.on('tsunamiStrike',data=>{if(!game||activeRandomEvent?.id!==data.id)return;playTsunamiStrike(data);});
-      socket.on('tsunamiResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventOutcome').textContent='NO ELIGIBLE PIECES';$('eventMessage').textContent='The wave passed without taking a piece.';setTimeout(()=>{$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('tsunami-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();},1800);});
+      socket.on('tsunamiResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventOutcome').textContent='NO ELIGIBLE PIECES';$('eventMessage').textContent='The wave passed without taking a piece.';setTimeout(()=>{$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('tsunami-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();revealQueuedBoardEffects();},1800);});
       socket.on('tsunamiExile',data=>{if(!game||activeRandomEvent?.id!==data.id)return;finishTsunamiExile(data);});
       socket.on('tsunamiReturn',data=>{if(!game)return;returnTsunamiPiece(data);});
     }
@@ -216,16 +217,29 @@
     return arr;
   }
   function animateEventSquares(squares, effect='event-vanish', duration=1050) {
-    const elements=[];
-    for(const sq of squares||[]){
-      const el=ui.board.querySelector(`.square[data-r="${sq.r}"][data-c="${sq.c}"]`);
-      if(el){el.classList.remove('event-vanish','event-arrive','event-pulse');void el.offsetWidth;el.classList.add(effect);elements.push(el);}
+    const list=(squares||[]).filter(Boolean);
+    // Event cinematics cover the board. Queue the actual piece feedback so it
+    // plays after the event screen closes, when both players can see the board.
+    if(!$('eventCinema').classList.contains('hidden')){
+      for(const sq of list){const piece=game?.board?.[sq.r]?.[sq.c];queuedBoardEffects.push({square:{r:sq.r,c:sq.c},effect,glyph:piece?GLYPH[piece.color][piece.type]:'',color:piece?.color||'w'});}
+      return Promise.resolve();
     }
+    const elements=[];
+    for(const sq of list){const el=ui.board.querySelector(`.square[data-r="${sq.r}"][data-c="${sq.c}"]`);if(el){el.classList.remove('event-vanish','event-arrive','event-pulse');void el.offsetWidth;el.classList.add(effect);elements.push(el);}}
     return new Promise(resolve=>setTimeout(()=>{elements.forEach(el=>el.classList.remove(effect));resolve();},duration));
   }
   function showEventArrival(square){
+    if(!$('eventCinema').classList.contains('hidden')){const piece=game?.board?.[square.r]?.[square.c];queuedBoardEffects.push({square:{r:square.r,c:square.c},effect:'event-arrive',glyph:'',color:piece?.color||'w'});return;}
     const el=ui.board.querySelector(`.square[data-r="${square.r}"][data-c="${square.c}"]`);
     if(el){el.classList.remove('event-arrive');void el.offsetWidth;el.classList.add('event-arrive');setTimeout(()=>el.classList.remove('event-arrive'),1200);}
+  }
+  function revealQueuedBoardEffects(){
+    if(!queuedBoardEffects.length)return;
+    const effects=queuedBoardEffects.splice(0);renderBoard();
+    effects.forEach(item=>{const el=ui.board.querySelector(`.square[data-r="${item.square.r}"][data-c="${item.square.c}"]`);if(!el)return;
+      if(item.effect==='event-vanish'&&item.glyph){const ghost=document.createElement('span');ghost.className='piece event-ghost-piece';ghost.textContent=item.glyph;el.append(ghost);ghost.addEventListener('animationend',()=>ghost.remove(),{once:true});}
+      else {el.classList.remove('event-arrive','event-pulse');void el.offsetWidth;el.classList.add(item.effect);setTimeout(()=>el.classList.remove(item.effect),1250);}
+    });
   }
   function renderBoard() {
     if(!game)return;
@@ -366,7 +380,7 @@
     else if(name==='tsunamiRemoved'){e.phase='exile';e.ownMoves=0;e.originalSquare=e.square;tsunamiLocalExile={id:e.id,color:e.color,ownMoves:0};finish('tsunamiExile',{id:e.id,color:e.color,square:e.square,pieceType:e.pieceType,returnAfterOwnMoves:3});}
   }
   let tsunamiLocalExile=null;
-  function closeLocalEvent(id,modeClass){if(!activeRandomEvent||activeRandomEvent.id!==id)return;$('eventCinema').classList.add('hidden');if(modeClass)$('eventCinema').classList.remove(modeClass);$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();}
+  function closeLocalEvent(id,modeClass){if(!activeRandomEvent||activeRandomEvent.id!==id)return;$('eventCinema').classList.add('hidden');if(modeClass)$('eventCinema').classList.remove(modeClass);$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();revealQueuedBoardEffects();}
   function beginLocalRandomEvent(){
     const color=game.turn;localEventSavedColor=myColor;myColor=color;const roll=Math.random(),type=roll<.25?'roulette':roll<.5?'tsunami':roll<.75?'sacrifice':'gravity';const data={id:++localEventSequence,color,type};
     if(type==='roulette')beginRouletteEvent(data);else if(type==='tsunami')beginTsunamiEvent(data);else if(type==='sacrifice')beginSacrificeEvent(data);else beginGravityEvent(data);
@@ -388,7 +402,7 @@
         if(a&&b){game.board[data.ownSquare.r][data.ownSquare.c]=null;game.board[data.opponentSquare.r][data.opponentSquare.c]=null;captured[data.color].push(a);captured[data.color==='w'?'b':'w'].push(b);renderBoard();updateUI();$('eventOutcome').textContent='EQUAL SACRIFICE COMPLETE';$('eventMessage').textContent=`${names[data.color]} sacrificed a ${PIECE_NAME[data.pieceType]}; an opposing ${PIECE_NAME[data.pieceType]} vanished with it.`;}
       });
     } else {$('eventOutcome').textContent='NO MATCHING PIECE';$('eventMessage').textContent='The opponent has no living piece of the same type, so no sacrifice was made.';}
-    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('sacrifice-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();},3600);
+    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('sacrifice-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();revealQueuedBoardEffects();},3600);
   }
   function beginGravityEvent(data){
     eventPaused=true;activeRandomEvent={id:data.id,color:data.color,type:'gravity',phase:'incoming'};
@@ -409,7 +423,7 @@
       setTimeout(()=>closeGravityEvent(data.id),2300);
     });
   }
-  function closeGravityEvent(id){if(!activeRandomEvent||activeRandomEvent.id!==id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('gravity-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();}
+  function closeGravityEvent(id){if(!activeRandomEvent||activeRandomEvent.id!==id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('gravity-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();revealQueuedBoardEffects();}
   function beginTsunamiEvent(data){
     eventPaused=true;activeRandomEvent={id:data.id,color:data.color,type:'tsunami',phase:'incoming'};
     const root=$('eventCinema');root.classList.remove('hidden');root.classList.add('tsunami-mode');
@@ -428,7 +442,7 @@
     if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;
     activeRandomEvent.phase='exile';$('eventOutcome').textContent='PIECE SWEPT AWAY · RETURNS AFTER 3 OF THEIR MOVES';
     $('eventMessage').textContent=`${names[data.color]}'s ${PIECE_NAME[data.pieceType]} is temporarily removed. It returns after ${data.returnAfterOwnMoves} moves by ${names[data.color]}.`;
-    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('tsunami-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();},2300);
+    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('tsunami-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();revealQueuedBoardEffects();},2300);
   }
   // Restore to the original square. If occupied, nudge that piece into a free
   // square inside the surrounding 2x2 block; only expand to the nearest free
@@ -495,7 +509,7 @@
   function finishRandomEvent(data){
     if(data.reason==='reward')$('eventOutcome').textContent='OPPONENT PAWNS ELIMINATED';else if(data.reason==='penalty')$('eventOutcome').textContent='PAWNS ELIMINATED';else if(data.reason==='zero-wager')$('eventOutcome').textContent='NO PAWNS WAGERED';else $('eventOutcome').textContent='No eligible pawns remained.';
     $('eventMessage').textContent='Event complete. Both boards are synchronized.';
-    setTimeout(()=>{$('eventCinema').classList.add('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();},1700);
+    setTimeout(()=>{$('eventCinema').classList.add('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();revealQueuedBoardEffects();},1700);
   }
   function formatClock(seconds) {
     if(!settings.minutes)return '∞';

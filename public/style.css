@@ -160,3 +160,14 @@
 @keyframes eventArrivalTile{0%{box-shadow:inset 0 0 0 0 #fff0}30%{box-shadow:inset 0 0 0 4px #d7f5ff,0 0 28px #8d7bff}100%{box-shadow:inset 0 0 0 0 #fff0}}
 @keyframes eventPieceArrival{0%{opacity:0;transform:translateY(-28%) scale(.05) rotate(180deg);filter:blur(8px)}45%{opacity:1;transform:translateY(5%) scale(1.3) rotate(-12deg);filter:drop-shadow(0 0 18px #b7eaff)}72%{transform:translateY(-4%) scale(.92) rotate(5deg)}100%{opacity:1;transform:translateY(0) scale(1) rotate(0);filter:drop-shadow(0 2px 5px #0009)}}
 @media(prefers-reduced-motion:reduce){.square.event-vanish,.square.event-vanish .piece,.square.event-vanish:after,.square.event-arrive,.square.event-arrive .piece,.square.event-arrive:after{animation-duration:.01ms!important}}
+
+/* V2.7 match-board polish: keep the green branding on the menu, not under active pieces. */
+.square.selected{background-color:#202326!important;box-shadow:inset 0 0 0 3px #080a0b, inset 0 0 0 5px #687078!important;}
+.square.last-move{background-image:linear-gradient(#080a0b66,#080a0b66)!important;}
+.move-dot{background:#111820a8!important;box-shadow:0 0 0 2px #d8d8d822;}
+.capture-ring{border-color:#111820b8!important;box-shadow:inset 0 0 0 2px #d8d8d822;}
+.square.selected .piece{filter:drop-shadow(0 0 5px #d5dce4)!important;}
+/* The event overlay is gone before these board-level effects run. */
+.event-ghost-piece{position:absolute!important;inset:0;display:grid;place-items:center;z-index:12!important;pointer-events:none;animation:eventPieceVanish 1.05s cubic-bezier(.18,.72,.25,1) both;}
+.square.event-pulse{z-index:8;animation:eventArrivalTile .75s ease-out both;}
+@media(prefers-reduced-motion:reduce){.event-ghost-piece{animation-duration:.01ms!important}}
