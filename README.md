@@ -31,3 +31,10 @@ The server serves the game from `public/` and uses Socket.IO for private rooms a
 ## Tsunami event odds (V1.5.1)
 
 When a tsunami targets a player's army, the server selects an eligible piece type using these weights: Pawn 50%, Knight 15%, Bishop 15%, Rook 15%, Queen 5%. The selected piece is temporarily removed and returns after three moves by its owner (the opponent's moves do not count). If a type is absent from that player's board, the remaining available type weights are normalized so an existing eligible piece is still selected without falling back to an unrelated random type.
+
+## V3.1 — Time Reversal random event
+- Adds a fifth random event (20% chance each across five events).
+- Rock Paper Scissors is played best-of-three; online choices remain hidden until both players lock in each round.
+- If the affected player wins, they can step backward through recorded positions and confirm a past board state. The opponent observes the shared result.
+- Local matches use private pass-the-device RPS selection and the same rewind picker.
+- Rewind restores board state, turn, captured pieces, ability inheritance, and truncates the future move history.

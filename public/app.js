@@ -32,6 +32,7 @@
   let selected = null;
   let manualBoardFlip = false;
   let history = [];
+  let positionSnapshots = [];
   let captured = {w:[],b:[]};
   let busy = false;
   let gameOver = false;
@@ -44,6 +45,7 @@
   let queuedBoardEffects=[];
   const localEventProgress={w:0,b:0};
   let localEventSequence=0, localEventSavedColor='w';
+  let timeReversalLocalChoices=[], timeReversalLocalScores={w:0,b:0}, timeReversalCursor=0, timeReversalPreviewActive=false;
   const names = {w:'White',b:'Black'};
 
   function escapeHtml(value) {
@@ -155,7 +157,11 @@
         $('declineDraw').onclick=()=>{socket.emit('drawResponse',{accept:false});closeModal();showToast('Draw declined.');};
       });
       socket.on('drawResponse',data=>{if(data.accept){endGame('Draw agreed.');showToast('Your opponent accepted the draw.');}else showToast('Your opponent declined the draw.');});
-      socket.on('randomEventStart',data=>{if(mode!=='online'||!game)return;if(data.type==='tsunami')beginTsunamiEvent(data);else if(data.type==='sacrifice')beginSacrificeEvent(data);else if(data.type==='gravity')beginGravityEvent(data);else beginRouletteEvent(data);});
+      socket.on('randomEventStart',data=>{if(mode!=='online'||!game)return;if(data.type==='time-reversal')beginTimeReversalEvent(data);else if(data.type==='tsunami')beginTsunamiEvent(data);else if(data.type==='sacrifice')beginSacrificeEvent(data);else if(data.type==='gravity')beginGravityEvent(data);else beginRouletteEvent(data);});
+      socket.on('timeReversalRound',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;showTimeReversalRound(data);});
+      socket.on('timeReversalResult',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;showTimeReversalResult(data);});
+      socket.on('timeReversalReady',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;openTimeReversalPicker(data);});
+      socket.on('timeReversalApplied',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;applyTimeReversal(data.index);});
       socket.on('rouletteSpin',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;playRouletteSpin(data);});
       socket.on('randomEventResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;const squares=data.squares|| (data.square?[data.square]:[]);animateEventSquares(squares,'event-vanish',1050).then(()=>{for(const sq of squares){const removed=game.board[sq.r]?.[sq.c];if(removed&&removed.type==='p'){game.board[sq.r][sq.c]=null;captured[removed.color==='w'?'b':'w'].push(removed);}}renderBoard();updateUI();finishRandomEvent(data);});});
       socket.on('sacrificeResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;applySacrificeResult(data);});
@@ -194,7 +200,7 @@
   }
   function startGame(nextMode='local',color='w',code=null,s={minutes:0,increment:0}) {
     mode=nextMode;myColor=color;roomCode=code;settings={minutes:Number(s.minutes)||0,increment:Number(s.increment)||0};
-    game=E.initialState();selected=null;history=[];captured={w:[],b:[]};busy=false;gameOver=false;drawOffered=false;
+    game=E.initialState();selected=null;history=[];positionSnapshots=[];captured={w:[],b:[]};busy=false;gameOver=false;drawOffered=false;
     const initial=settings.minutes*60;clock={w:initial,b:initial,last:Date.now()};eventPaused=false;activeRandomEvent=null;localEventProgress.w=0;localEventProgress.b=0;localEventSequence=0;localEventSavedColor=color;tsunamiLocalExile=null;tsunamiExiles.clear();$('eventCinema').classList.add('hidden');
     ui.menu.classList.add('hidden');ui.game.classList.remove('hidden');
     ui.roomIndicator.textContent=mode==='online'?`ROOM ${roomCode}`:'LOCAL MATCH';
@@ -202,7 +208,7 @@
     ui.opponentName.textContent=mode==='online'?`${names[myColor==='w'?'b':'w']} · Opponent`:'Black';
     ui.opponentStatus.textContent=mode==='online'?(roomReady?'Connected':'Waiting'):'Ready to play';
     ui.yourStatus.textContent=mode==='online'?'Online':'Local game';
-    manualBoardFlip=false;ui.boardWrap.classList.toggle('rotated',boardIsRotated());
+    positionSnapshots.push(makePositionSnapshot());manualBoardFlip=false;ui.boardWrap.classList.toggle('rotated',boardIsRotated());
     ui.resign.disabled=false;ui.draw.disabled=false;ui.newGame.classList.toggle('hidden',mode!=='local');
     ui.board.setAttribute('aria-label','Ability Chess board');
     closeModal();renderBoard();updateUI();startClock();
@@ -321,7 +327,7 @@
     if(mode==='local'&&tsunamiLocalExile&&tsunamiLocalExile.color===player){tsunamiLocalExile.ownMoves++;if(tsunamiLocalExile.ownMoves>=3){const saved=tsunamiExiles.get(tsunamiLocalExile.id);if(saved){await restoreTsunamiPiece(saved,saved.square,saved.id);showToast(`${names[saved.color]}'s ${PIECE_NAME[saved.piece.type]} has returned after three moves!`);tsunamiExiles.delete(tsunamiLocalExile.id);}tsunamiLocalExile=null;}}
     if(result.captured)captured[player].push(result.captured);
     if(settings.minutes>0)clock[player]+=settings.increment;
-    clock.last=Date.now();history.push({color:player,move,promotion,captured:result.captured,gained:result.gained,fen:E.fenLike(game)});
+    clock.last=Date.now();history.push({color:player,move,promotion,captured:result.captured,gained:result.gained,fen:E.fenLike(game)});positionSnapshots.push(makePositionSnapshot());
     selected=null;busy=false;
     if(result.captured) {
       const gained=result.gained.length?result.gained.map(a=>PIECE_NAME[a]).join(' + '):'no new movement type';
@@ -385,10 +391,42 @@
   let tsunamiLocalExile=null;
   function closeLocalEvent(id,modeClass){if(!activeRandomEvent||activeRandomEvent.id!==id)return;$('eventCinema').classList.add('hidden');if(modeClass)$('eventCinema').classList.remove(modeClass);$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();revealQueuedBoardEffects();}
   function beginLocalRandomEvent(){
-    const color=game.turn;localEventSavedColor=myColor;myColor=color;const roll=Math.random(),type=roll<.25?'roulette':roll<.5?'tsunami':roll<.75?'sacrifice':'gravity';const data={id:++localEventSequence,color,type};
-    if(type==='roulette')beginRouletteEvent(data);else if(type==='tsunami')beginTsunamiEvent(data);else if(type==='sacrifice')beginSacrificeEvent(data);else beginGravityEvent(data);
+    const color=game.turn;localEventSavedColor=myColor;myColor=color;const roll=Math.random(),type=roll<.2?'roulette':roll<.4?'tsunami':roll<.6?'sacrifice':roll<.8?'gravity':'time-reversal';const data={id:++localEventSequence,color,type};
+    if(type==='roulette')beginRouletteEvent(data);else if(type==='tsunami')beginTsunamiEvent(data);else if(type==='sacrifice')beginSacrificeEvent(data);else if(type==='gravity')beginGravityEvent(data);else beginTimeReversalEvent(data);
   }
 
+  function makePositionSnapshot(){return {game:E.cloneState(game),captured:{w:captured.w.map(p=>({...p,abilities:[...p.abilities]})),b:captured.b.map(p=>({...p,abilities:[...p.abilities]}))},historyLength:history.length};}
+  function beginTimeReversalEvent(data){
+    eventPaused=true;activeRandomEvent={id:data.id,color:data.color,type:'time-reversal',phase:'rps'};
+    $('eventCinema').classList.remove('hidden','tsunami-mode','sacrifice-mode','gravity-mode');$('rouletteWheel').classList.add('hidden');$('rouletteBall').classList.add('hidden');
+    $('eventTitle').textContent='TIME REVERSAL';$('eventOutcome').textContent='FATE WILL BE DECIDED';$('eventMessage').textContent='Both players: best of three. Choose Rock, Paper or Scissors. Your choice stays hidden until both have locked in.';$('eventControls').innerHTML='';
+    if(mode==='online'){timeReversalLocalScores={w:0,b:0};timeReversalLocalChoices=[];renderRpsChoices(data.id,0);}
+    else {timeReversalLocalScores={w:0,b:0};timeReversalLocalChoices=[];renderLocalRpsChoice(data.id,'w',0);}
+  }
+  function renderRpsChoices(id,round){
+    $('eventControls').innerHTML='';['rock','paper','scissors'].forEach(choice=>{const b=document.createElement('button');b.className='black-choice';b.textContent=({rock:'✊ ROCK',paper:'✋ PAPER',scissors:'✌️ SCISSORS'})[choice];b.onclick=()=>{if(!activeRandomEvent||activeRandomEvent.phase!=='rps')return;activeRandomEvent.phase='waiting-rps';$('eventControls').innerHTML='';$('eventOutcome').textContent=`ROUND ${round+1} · CHOICE LOCKED`;$('eventMessage').textContent='Your choice is hidden. Waiting for the other player…';socket.emit('timeReversalChoice',{id,choice,round});};$('eventControls').append(b);});
+  }
+  function showTimeReversalRound(data){activeRandomEvent.phase='rps';$('eventTitle').textContent='TIME REVERSAL · ROCK PAPER SCISSORS';$('eventOutcome').textContent=`ROUND ${data.round+1} OF 3`;$('eventMessage').textContent=`${names[data.color]} received the event. Both players choose secretly.`;renderRpsChoices(data.id,data.round);}
+  function showTimeReversalResult(data){timeReversalLocalScores=data.scores;$('eventControls').innerHTML='';$('eventOutcome').textContent=`${data.winner==='draw'?'ROUND DRAW':names[data.winner].toUpperCase()+' WINS THE ROUND'} · ${data.scores.w}–${data.scores.b}`;$('eventMessage').textContent=`White: ${data.choices.w.toUpperCase()} · Black: ${data.choices.b.toUpperCase()}`;if(data.finished){if(data.eventWinner===data.color){$('eventOutcome').textContent='TIME REVERSAL UNLOCKED';$('eventMessage').textContent=`${names[data.color]} won the challenge and may choose a past position.`;if((mode==='online'&&myColor===data.color)||mode==='local')openTimeReversalPicker({id:data.id});else $('eventControls').textContent='Waiting for the rewind selection…';}else{ $('eventOutcome').textContent='THE TIMELINE HOLDS';$('eventMessage').textContent='The opponent won the challenge. No position was changed.';setTimeout(()=>closeLocalEvent(data.id),2100);}}else setTimeout(()=>{if(activeRandomEvent?.id===data.id){if(mode==='online'){activeRandomEvent.phase='rps';renderRpsChoices(data.id,data.round+1);}else renderLocalRpsChoice(data.id,'w',data.round+1);}},1250);}
+  function renderLocalRpsChoice(id,color,round){
+    const label=names[color];$('eventControls').innerHTML=`<div class="event-outcome">${label}: choose privately</div>`;['rock','paper','scissors'].forEach(choice=>{const b=document.createElement('button');b.className='black-choice';b.textContent=({rock:'✊ ROCK',paper:'✋ PAPER',scissors:'✌️ SCISSORS'})[choice];b.onclick=()=>{timeReversalLocalChoices[color]=choice;$('eventControls').innerHTML='';if(color==='w'){$('eventOutcome').textContent='WHITE LOCKED';$('eventMessage').textContent='Pass the device to Black. White’s choice is hidden.';setTimeout(()=>renderLocalRpsChoice(id,'b',round),800);}else{const w=timeReversalLocalChoices.w,bv=timeReversalLocalChoices.b;let winner='draw';if(w!==bv)winner=({rock:'scissors',paper:'rock',scissors:'paper'})[w]===bv?'w':'b';if(winner!=='draw')timeReversalLocalScores[winner]++;const finished=timeReversalLocalScores.w===2||timeReversalLocalScores.b===2||round===2;showTimeReversalResult({id,round,winner,scores:{...timeReversalLocalScores},choices:{w,b:bv},finished,eventWinner:timeReversalLocalScores.w===timeReversalLocalScores.b?null:(timeReversalLocalScores.w>timeReversalLocalScores.b?'w':'b'),color:activeRandomEvent.color});}};$('eventControls').append(b);});
+  }
+  function openTimeReversalPicker(data){
+    if(!positionSnapshots.length)positionSnapshots.push(makePositionSnapshot());timeReversalCursor=positionSnapshots.length-1;activeRandomEvent.phase='rewind';timeReversalPreviewActive=true;
+    $('eventTitle').textContent='CHOOSE YOUR TIMELINE';$('eventOutcome').textContent='REWIND THE MATCH';$('eventMessage').textContent='Press Reverse to step back one position at a time. Confirm with ✓ when ready.';drawTimeReversalPreview(data.id);
+  }
+  function drawTimeReversalPreview(id){
+    const snap=positionSnapshots[timeReversalCursor];if(!snap)return;
+    // Show the selected historical position on the REAL game board behind the event controls.
+    // The rewind picker is a live visual preview, not just a move-number list.
+    game=E.cloneState(snap.game);captured={w:snap.captured.w.map(p=>({...p,abilities:[...p.abilities]})),b:snap.captured.b.map(p=>({...p,abilities:[...p.abilities]}))};selected=null;renderBoard();updateUI();
+    $('eventControls').innerHTML='';const info=document.createElement('div');info.textContent=`POSITION ${timeReversalCursor===0?'START':timeReversalCursor+' · '+(timeReversalCursor%2?'White':'Black')+' move'} / ${positionSnapshots.length-1}`;info.style.cssText='width:100%;font-weight:800;text-align:center;color:#f2d38b';$('eventControls').append(info);
+    const preview=document.createElement('div');preview.className='time-reversal-preview';preview.style.cssText='display:grid;grid-template-columns:repeat(8,minmax(22px,1fr));width:min(82vw,390px);aspect-ratio:1;margin:10px auto;border:2px solid #a98b5c';preview.innerHTML=snap.game.board.map((row,r)=>row.map((piece,c)=>`<div style="background:${(r+c)%2?'#302a27':'#d7c4a5'};display:grid;place-items:center;font-size:clamp(17px,4vw,30px);color:${piece?(piece.color==='w'?'#fff':'#090909'):'transparent'};text-shadow:${piece?(piece.color==='w'?'0 1px 3px #000':'0 1px 2px #fff'):'none'}">${piece?GLYPH[piece.color][piece.type]:'.'}</div>`).join('')).join('');$('eventControls').append(preview);
+    const row=document.createElement('div');row.style.cssText='display:flex;gap:10px;justify-content:center;flex-wrap:wrap;width:100%';const reverse=document.createElement('button');reverse.className='black-choice';reverse.textContent='↶ REVERSE';reverse.disabled=timeReversalCursor<=0;reverse.onclick=()=>{timeReversalCursor=Math.max(0,timeReversalCursor-1);drawTimeReversalPreview(id);};const confirm=document.createElement('button');confirm.className='black-choice';confirm.textContent='✓ CONFIRM POSITION';confirm.onclick=()=>{if(mode==='online'){activeRandomEvent.phase='confirming';$('eventControls').innerHTML='';$('eventMessage').textContent='Position locked. Restoring the shared timeline…';socket.emit('timeReversalConfirm',{id,index:timeReversalCursor});}else{applyTimeReversal(timeReversalCursor);}};row.append(reverse,confirm);$('eventControls').append(row);
+  }
+  function applyTimeReversal(index){
+    const snap=positionSnapshots[index];if(!snap)return;timeReversalPreviewActive=false;game=E.cloneState(snap.game);captured={w:snap.captured.w.map(p=>({...p,abilities:[...p.abilities]})),b:snap.captured.b.map(p=>({...p,abilities:[...p.abilities]}))};history=history.slice(0,snap.historyLength);positionSnapshots=positionSnapshots.slice(0,index+1);selected=null;busy=false;gameOver=false;renderBoard();updateUI();$('eventOutcome').textContent='TIMELINE RESTORED';$('eventMessage').textContent='The match has returned to the selected position.';setTimeout(()=>closeLocalEvent(activeRandomEvent?.id),1900);
+  }
   function beginSacrificeEvent(data){
     eventPaused=true;activeRandomEvent={id:data.id,color:data.color,type:'sacrifice',phase:'select'};
     const root=$('eventCinema');root.classList.remove('hidden','tsunami-mode');root.classList.add('sacrifice-mode');$('rouletteWheel').classList.add('hidden');$('rouletteBall').classList.add('hidden');

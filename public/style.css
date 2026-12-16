@@ -209,3 +209,4 @@
  .resign-falling-piece{animation-duration:1.65s!important}
 }
 @media(prefers-reduced-motion:reduce){.board-wrap.resign-tumble,.resign-falling-piece{animation-duration:.01ms!important}}
+.time-reversal-preview{overflow:hidden;border-radius:10px;box-shadow:0 12px 34px #0009;touch-action:pan-y}.time-reversal-preview>div{aspect-ratio:1/1;min-width:0;line-height:1}.event-controls .black-choice:disabled{opacity:.4;cursor:not-allowed}@media(max-width:600px){.time-reversal-preview{width:min(84vw,340px)!important}.event-card{max-height:92dvh;overflow-y:auto;padding-bottom:18px}.event-controls{gap:8px}.event-controls button{min-height:44px}}
