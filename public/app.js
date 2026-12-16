@@ -58,24 +58,26 @@
     $('modalCloseBtn').classList.toggle('hidden',!closable);
   }
   function closeModal() { ui.modal.classList.add('hidden'); }
-  const defaultAppearance={background:'#10130f',light:'#e9d6b6',dark:'#ad825f'};
+  const defaultAppearance={background:'#10130f',light:'#e9d6b6',dark:'#ad825f',accent:'#8fc34b'};
   function readAppearance(){try{return {...defaultAppearance,...JSON.parse(localStorage.getItem('abilityChessAppearance')||'{}')}}catch(_){return {...defaultAppearance}}}
   function applyAppearance(a){
     document.documentElement.style.setProperty('--match-bg',a.background);
     document.documentElement.style.setProperty('--square-light',a.light);
     document.documentElement.style.setProperty('--square-dark',a.dark);
+    document.documentElement.style.setProperty('--match-accent',a.accent||defaultAppearance.accent);
   }
   let matchAppearance=readAppearance();applyAppearance(matchAppearance);
   function openAppearance(){
-    showModal(`<div class="modal-kicker">YOUR MATCH · YOUR STYLE</div><h2 class="modal-title">Customize appearance</h2><p class="modal-copy">Choose the match background and both board-square colours. These settings change only your view, so each online player can use their own style.</p>
+    showModal(`<div class="modal-kicker">YOUR MATCH · YOUR STYLE</div><h2 class="modal-title">Customize appearance</h2><p class="modal-copy">Choose your match background, board colours and interface accent (the green highlights, borders and active controls). These settings affect only your view.</p>
       <div class="appearance-grid">
         <label class="appearance-row"><span><strong>Match background</strong><small>Colour behind the board and panels</small></span><input type="color" id="appearanceBackground" value="${matchAppearance.background}"></label>
         <label class="appearance-row"><span><strong>Light board squares</strong><small>Colour of the lighter squares</small></span><input type="color" id="appearanceLight" value="${matchAppearance.light}"></label>
         <label class="appearance-row"><span><strong>Dark board squares</strong><small>Colour of the darker squares</small></span><input type="color" id="appearanceDark" value="${matchAppearance.dark}"></label>
+        <label class="appearance-row"><span><strong>Interface accent</strong><small>Highlights, active clocks, borders and buttons</small></span><input type="color" id="appearanceAccent" value="${matchAppearance.accent||defaultAppearance.accent}"></label>
       </div><div class="appearance-actions"><button class="btn btn-soft" id="appearanceReset" type="button">Reset defaults</button><button class="btn btn-primary" id="appearanceDone" type="button">Done</button></div>`);
-    const get=()=>({background:$('appearanceBackground').value,light:$('appearanceLight').value,dark:$('appearanceDark').value});
-    ['appearanceBackground','appearanceLight','appearanceDark'].forEach(id=>$(id).addEventListener('input',()=>applyAppearance(get())));
-    $('appearanceReset').addEventListener('click',()=>{matchAppearance={...defaultAppearance};$('appearanceBackground').value=matchAppearance.background;$('appearanceLight').value=matchAppearance.light;$('appearanceDark').value=matchAppearance.dark;applyAppearance(matchAppearance);});
+    const get=()=>({background:$('appearanceBackground').value,light:$('appearanceLight').value,dark:$('appearanceDark').value,accent:$('appearanceAccent').value});
+    ['appearanceBackground','appearanceLight','appearanceDark','appearanceAccent'].forEach(id=>$(id).addEventListener('input',()=>applyAppearance(get())));
+    $('appearanceReset').addEventListener('click',()=>{matchAppearance={...defaultAppearance};$('appearanceBackground').value=matchAppearance.background;$('appearanceLight').value=matchAppearance.light;$('appearanceDark').value=matchAppearance.dark;$('appearanceAccent').value=matchAppearance.accent;applyAppearance(matchAppearance);});
     $('appearanceDone').addEventListener('click',()=>{matchAppearance=get();applyAppearance(matchAppearance);try{localStorage.setItem('abilityChessAppearance',JSON.stringify(matchAppearance))}catch(_){}closeModal();showToast('Match appearance saved on this device.');});
   }
   $('modalCloseBtn').addEventListener('click',closeModal);
@@ -142,8 +144,9 @@
       });
       socket.on('opponentGameEnd',payload=>{
         if(mode!=='online'||gameOver)return;
-        gameOver=true; stopClock(); updateUI(); showModal(`<div class="modal-kicker">MATCH ENDED</div><h2 class="modal-title">${escapeHtml(payload.title||'Game ended')}</h2><p class="modal-copy">Your opponent has ended the match.</p><button class="btn btn-primary modal-primary" id="endOk">Back to menu</button>`);
-        $('endOk').onclick=()=>{closeModal();goMenu();};
+        const message=payload.title||'Your opponent resigned.';
+        if(payload.effect==='resign-tumble') playResignTumble(message);
+        else endGame(message);
       });
       socket.on('drawOffered',data=>{
         if(mode!=='online'||gameOver)return;
@@ -541,6 +544,18 @@
   function endGame(message) {
     if(gameOver)return;gameOver=true;stopClock();updateUI();showEndModal(message);
   }
+  function playResignTumble(message){
+    if(gameOver)return;
+    gameOver=true;busy=true;selected=null;stopClock();updateUI();
+    const wrap=ui.boardWrap;
+    wrap.classList.remove('resign-tumble');
+    const squares=[...ui.board.querySelectorAll('.square')];
+    squares.forEach((sq,i)=>{const piece=sq.querySelector('.piece');if(piece){piece.style.setProperty('--fall-delay',`${0.55+(i%8)*0.055+Math.floor(i/8)*0.035}s`);piece.style.setProperty('--scatter-x',`${((i*37)%91)-45}px`);piece.classList.add('resign-falling-piece');}});
+    void wrap.offsetWidth;
+    wrap.classList.add('resign-tumble');
+    // Let the board tip over first, then let the pieces scatter off it.
+    setTimeout(()=>showEndModal(message),4300);
+  }
 
   $('playLocalBtn').addEventListener('click',openLocalSetup);
   $('createRoomBtn').addEventListener('click',openCreateSetup);
@@ -554,7 +569,7 @@
   ui.resign.addEventListener('click',()=>{
     if(gameOver)return;
     showModal(`<div class="modal-kicker">RESIGN MATCH</div><h2 class="modal-title">Are you sure?</h2><p class="modal-copy">Resigning immediately ends the game and awards the win to your opponent.</p><div class="hero-actions"><button id="resignYes" class="btn btn-danger">Resign</button><button id="resignNo" class="btn btn-outline">Keep playing</button></div>`);
-    $('resignNo').onclick=closeModal;$('resignYes').onclick=()=>{const winner=mode==='online'?(myColor==='w'?'Black':'White'):(game.turn==='w'?'Black':'White');closeModal();if(mode==='online'&&socket)socket.emit('gameEnd',{title:`${names[myColor]} resigned — ${winner} wins.`});endGame(`You resigned — ${winner} wins.`);};
+    $('resignNo').onclick=closeModal;$('resignYes').onclick=()=>{const winner=mode==='online'?(myColor==='w'?'Black':'White'):(game.turn==='w'?'Black':'White');closeModal();const result=`You resigned — ${winner} wins.`;if(mode==='online'&&socket)socket.emit('gameEnd',{title:`${names[myColor]} resigned — ${winner} wins.`,effect:'resign-tumble'});playResignTumble(result);};
   });
   ui.draw.addEventListener('click',()=>{
     if(gameOver||drawOffered)return;
