@@ -1,45 +1,23 @@
-const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
-const path = require('path');
-const app = express();
-const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
-app.use(express.static(__dirname));
-app.get('/health', (_req, res) => res.json({ ok: true, game: 'Ability Chess' }));
-const rooms = new Map();
-const makeCode = () => { let c; do { c = Math.random().toString(36).slice(2, 8).toUpperCase(); } while (rooms.has(c)); return c; };
-function snapshot(room) { return { code: room.code, players: room.players.length, state: room.state, clocks: room.clocks }; }
-io.on('connection', socket => {
-  socket.on('room:create', data => {
-    const code = makeCode();
-    const room = { code, players: [socket.id], state: null, clocks: { w: Number(data?.time || 0), b: Number(data?.time || 0) }, increment: Number(data?.increment || 0) };
-    rooms.set(code, room); socket.join(code); socket.data.room = code; socket.data.color = 'w';
-    socket.emit('room:created', { code, color: 'w', time: Number(data?.time || 0), increment: room.increment });
-  });
-  socket.on('room:join', ({ code }) => {
-    code = String(code || '').trim().toUpperCase(); const room = rooms.get(code);
-    if (!room) return socket.emit('room:error', 'Room not found. Check the code and try again.');
-    if (room.players.length >= 2) return socket.emit('room:error', 'This room already has two players.');
-    room.players.push(socket.id); socket.join(code); socket.data.room = code; socket.data.color = 'b';
-    socket.emit('room:joined', { code, color: 'b', players: 2, state: room.state, clocks: room.clocks, time: room.clocks.w, increment: room.increment });
-    io.to(code).emit('room:update', { ...snapshot(room), from: socket.id });
-  });
-  socket.on('game:state', ({ room: code, state, clocks }) => {
-    const room = rooms.get(String(code || '').toUpperCase());
-    if (!room || !room.players.includes(socket.id)) return;
-    // The game client enforces legal turns; the server relays the shared position to both players.
-    room.state = state; room.clocks = clocks || room.clocks;
-    socket.to(room.code).emit('game:state', { state, clocks: room.clocks, from: socket.id });
-  });
-  socket.on('game:result', ({ room: code, text }) => { const room = rooms.get(String(code || '').toUpperCase()); if (room && room.players.includes(socket.id)) io.to(room.code).emit('game:result', { text: String(text || 'Game finished.') }); });
-  socket.on('game:draw', ({ room: code }) => { const room = rooms.get(String(code || '').toUpperCase()); if (room && room.players.includes(socket.id)) socket.to(room.code).emit('game:draw-offer'); });
-  socket.on('disconnect', () => {
-    const code = socket.data.room, room = code && rooms.get(code); if (!room) return;
-    room.players = room.players.filter(id => id !== socket.id);
-    io.to(code).emit('room:update', { ...snapshot(room), disconnected: true });
-    if (!room.players.length) rooms.delete(code);
-  });
+const express=require('express');
+const http=require('http');
+const {Server}=require('socket.io');
+const path=require('path');
+const app=express();const server=http.createServer(app);const io=new Server(server,{cors:{origin:'*'}});
+app.use(express.static(path.join(__dirname,'public')));app.get('/health',(_,res)=>res.json({ok:true,game:'Ability Chess'}));
+const rooms=new Map();const code=()=>{let c;do{c=Math.random().toString(36).slice(2,8).toUpperCase()}while(rooms.has(c));return c;};
+function leave(socket){const c=socket.data.room,r=c&&rooms.get(c);if(!r)return;r.players=r.players.filter(x=>x.id!==socket.id);socket.leave(c);socket.data.room=null;if(r.players.length)io.to(c).emit('playerDisconnected',{color:socket.data.color==='w'?'white':'black'});else rooms.delete(c);}
+io.on('connection',socket=>{
+ socket.on('createRoom',(data,cb)=>{const c=code(),side=data.side==='black'?'b':'w';const r={code:c,players:[],settings:{minutes:Number(data.minutes)||0,increment:Number(data.increment)||0},turn:'w',eventProgress:{w:0,b:0},eventPending:null,usedEvents:0};r.players.push({id:socket.id,color:side});rooms.set(c,r);socket.join(c);socket.data.room=c;socket.data.color=side;cb&&cb({ok:true,code:c,color:side==='w'?'white':'black',settings:r.settings});});
+ socket.on('joinRoom',(c,cb)=>{const r=rooms.get(String(c||'').toUpperCase());if(!r){cb&&cb({ok:false,error:'Room not found.'});return;}if(r.players.length>=2){cb&&cb({ok:false,error:'Room is full.'});return;}const color=r.players[0].color==='w'?'b':'w';r.players.push({id:socket.id,color});socket.join(r.code);socket.data.room=r.code;socket.data.color=color;cb&&cb({ok:true,code:r.code,color:color==='w'?'white':'black',settings:r.settings});io.to(r.code).emit('roomReady',{code:r.code,settings:r.settings});});
+ socket.on('gameMove',(move,cb)=>{const r=rooms.get(socket.data.room);if(!r||!r.players.some(p=>p.id===socket.id)){cb&&cb({ok:false,error:'Room unavailable.'});return;}if(r.eventPending){cb&&cb({ok:false,error:'Resolve the random event first.'});return;}if(socket.data.color!==r.turn){cb&&cb({ok:false,error:'It is not your turn.'});return;}const mover=r.turn;r.turn=r.turn==='w'?'b':'w';socket.to(r.code).emit('opponentMove',{move});if(r.exile&&r.exile.color===mover){r.exile.ownMoves=(r.exile.ownMoves||0)+1;if(r.exile.ownMoves>=3){const ex=r.exile;io.to(r.code).emit('tsunamiReturn',{id:ex.id,color:ex.color,square:ex.originalSquare,pieceType:ex.pieceType});r.exile=null;}}cb&&cb({ok:true});});
+ socket.on('clockLoss',(data)=>{const r=rooms.get(socket.data.room);if(!r||r.eventPending||socket.data.color!==r.turn)return;const color=socket.data.color;const amount=Math.max(0,Math.min(30,Number(data?.seconds)||0));r.eventProgress[color]+=amount;if(r.eventProgress[color]>=30){r.eventProgress[color]-=30;const roll=Math.random();const type=roll<.25?'roulette':roll<.5?'tsunami':roll<.75?'sacrifice':'gravity';r.eventPending={id:++r.usedEvents,color,type,phase:type==='roulette'?'choice':type==='tsunami'?'candidates':type==='sacrifice'?'select':'candidates'};io.to(r.code).emit('randomEventStart',{id:r.eventPending.id,color,type});}});
+ socket.on('rouletteChoose',data=>{const r=rooms.get(socket.data.room),e=r&&r.eventPending;if(!e||e.id!==data.id||e.color!==socket.data.color||e.phase!=='choice')return;const choice=data.choice==='black'?'black':'red',result=Math.random()<.5?'red':'black';e.choice=choice;e.result=result;e.phase=choice===result?'select':'penalty';io.to(r.code).emit('rouletteSpin',{id:e.id,color:e.color,choice,result,won:choice===result});});
+ socket.on('rouletteSelectPawn',data=>{const r=rooms.get(socket.data.room),e=r&&r.eventPending;if(!e||e.id!==data.id||e.color!==socket.data.color||e.phase!=='select')return;const sq=data.square;if(sq&&(!Number.isInteger(sq.r)||!Number.isInteger(sq.c)||sq.r<0||sq.r>7||sq.c<0||sq.c>7))return;e.phase='done';io.to(r.code).emit('randomEventResolved',{id:e.id,color:e.color,square:sq||null,reason:sq?'reward':'no-pawns'});r.eventPending=null;});
+ socket.on('roulettePenaltyPawn',data=>{const r=rooms.get(socket.data.room),e=r&&r.eventPending;if(!e||e.id!==data.id||e.color!==socket.data.color||e.phase!=='penalty')return;const list=Array.isArray(data.pawns)?data.pawns.filter(x=>Number.isInteger(x.r)&&Number.isInteger(x.c)&&x.r>=0&&x.r<8&&x.c>=0&&x.c<8):[];if(!list.length){e.phase='done';io.to(r.code).emit('randomEventResolved',{id:e.id,color:e.color,square:null,reason:'no-pawns'});r.eventPending=null;return;}const square=list[Math.floor(Math.random()*list.length)];e.phase='done';io.to(r.code).emit('randomEventResolved',{id:e.id,color:e.color,square,reason:'penalty'});r.eventPending=null;});
+ socket.on('sacrificeChoose',data=>{const r=rooms.get(socket.data.room),e=r&&r.eventPending;if(!e||e.type!=='sacrifice'||e.id!==data.id||e.color!==socket.data.color||e.phase!=='select')return;const validSq=x=>x&&Number.isInteger(x.r)&&Number.isInteger(x.c)&&x.r>=0&&x.r<8&&x.c>=0&&x.c<8;const own=data.own,opponents=Array.isArray(data.opponents)?data.opponents.filter(validSq):[];if(!validSq(own)||!['p','n','b','r','q'].includes(data.pieceType))return;const matching=opponents.filter(x=>x.type===data.pieceType);if(!matching.length){e.phase='done';io.to(r.code).emit('sacrificeResolved',{id:e.id,color:e.color,ownSquare:null,opponentSquare:null,pieceType:data.pieceType,reason:'no-matching-opponent-piece'});r.eventPending=null;return;}const target=matching[Math.floor(Math.random()*matching.length)];e.phase='done';io.to(r.code).emit('sacrificeResolved',{id:e.id,color:e.color,ownSquare:own,opponentSquare:{r:target.r,c:target.c},pieceType:data.pieceType});r.eventPending=null;});
+ socket.on('gravityCandidates',data=>{const r=rooms.get(socket.data.room),e=r&&r.eventPending;if(!e||e.type!=='gravity'||e.id!==data.id||e.color!==socket.data.color||e.phase!=='candidates')return;const validSq=x=>x&&Number.isInteger(x.r)&&Number.isInteger(x.c)&&x.r>=0&&x.r<8&&x.c>=0&&x.c<8;const pieces=Array.isArray(data.pieces)?data.pieces.filter(x=>validSq(x)&&typeof x.type==='string'&&['p','n','b','r','q','k'].includes(x.type)):[];const empty=Array.isArray(data.empty)?data.empty.filter(validSq):[];if(!pieces.length||!empty.length){e.phase='done';io.to(r.code).emit('gravityResolved',{id:e.id,color:e.color,from:null,to:null,reason:!pieces.length?'no-pieces':'no-empty-squares'});r.eventPending=null;return;}const piece=pieces[Math.floor(Math.random()*pieces.length)],to=empty[Math.floor(Math.random()*empty.length)];e.phase='done';io.to(r.code).emit('gravityTeleport',{id:e.id,color:e.color,from:{r:piece.r,c:piece.c},to:{r:to.r,c:to.c},pieceType:piece.type});r.eventPending=null;});
+ socket.on('tsunamiCandidates',data=>{const r=rooms.get(socket.data.room),e=r&&r.eventPending;if(!e||e.type!=='tsunami'||e.id!==data.id||e.color!==socket.data.color||e.phase!=='candidates')return;const pieces=Array.isArray(data.pieces)?data.pieces.filter(x=>x&&['p','n','b','r','q'].includes(x.type)&&Number.isInteger(x.r)&&Number.isInteger(x.c)&&x.r>=0&&x.r<8&&x.c>=0&&x.c<8):[];if(!pieces.length){e.phase='done';io.to(r.code).emit('tsunamiResolved',{id:e.id,color:e.color,square:null,reason:'no-eligible-pieces'});r.eventPending=null;return;}const weights=[['p',50],['n',15],['b',15],['r',15],['q',5]];const available=weights.filter(([type])=>pieces.some(x=>x.type===type));const total=available.reduce((sum,item)=>sum+item[1],0);const roll=Math.random()*total;let acc=0,chosen=available[0][0];for(const [type,w] of available){acc+=w;if(roll<acc){chosen=type;break;}}const eligible=pieces.filter(x=>x.type===chosen);const piece=eligible[Math.floor(Math.random()*eligible.length)];e.phase='strike';e.square={r:piece.r,c:piece.c};e.pieceType=piece.type;io.to(r.code).emit('tsunamiStrike',{id:e.id,color:e.color,square:e.square,pieceType:e.pieceType,rollType:chosen});});
+ socket.on('tsunamiRemoved',data=>{const r=rooms.get(socket.data.room),e=r&&r.eventPending;if(!e||e.type!=='tsunami'||e.id!==data.id||e.color!==socket.data.color||e.phase!=='strike')return;e.phase='exile';e.ownMoves=0;e.originalSquare=e.square;io.to(r.code).emit('tsunamiExile',{id:e.id,color:e.color,square:e.square,pieceType:e.pieceType,returnAfterOwnMoves:3});r.eventPending=null;r.exile=e;});
+ socket.on('offerDraw',()=>{const r=rooms.get(socket.data.room);if(r)socket.to(r.code).emit('drawOffered',{});});socket.on('drawResponse',d=>{const r=rooms.get(socket.data.room);if(r)socket.to(r.code).emit('drawResponse',d);});socket.on('gameEnd',d=>{const r=rooms.get(socket.data.room);if(r)socket.to(r.code).emit('opponentGameEnd',d);});socket.on('leaveRoom',()=>leave(socket));socket.on('disconnect',()=>leave(socket));
 });
-const port = process.env.PORT || 3000;
-server.listen(port, '0.0.0.0', () => console.log(`Ability Chess running at http://localhost:${port}`));
+const port=process.env.PORT||3000;server.listen(port,'0.0.0.0',()=>console.log('Ability Chess listening on '+port));

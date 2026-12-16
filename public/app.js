@@ -30,6 +30,7 @@
   let settings = { minutes:0, increment:0 };
   let clock = { w:0, b:0, last:Date.now() };
   let selected = null;
+  let manualBoardFlip = false;
   let history = [];
   let captured = {w:[],b:[]};
   let busy = false;
@@ -38,6 +39,8 @@
   let toastTimer = null;
   let drawOffered = false;
   let roomReady = false;
+  let eventPaused=false, activeRandomEvent=null;
+  const tsunamiExiles = new Map();
   const names = {w:'White',b:'Black'};
 
   function escapeHtml(value) {
@@ -126,6 +129,16 @@
         $('declineDraw').onclick=()=>{socket.emit('drawResponse',{accept:false});closeModal();showToast('Draw declined.');};
       });
       socket.on('drawResponse',data=>{if(data.accept){endGame('Draw agreed.');showToast('Your opponent accepted the draw.');}else showToast('Your opponent declined the draw.');});
+      socket.on('randomEventStart',data=>{if(mode!=='online'||!game)return;if(data.type==='tsunami')beginTsunamiEvent(data);else if(data.type==='sacrifice')beginSacrificeEvent(data);else if(data.type==='gravity')beginGravityEvent(data);else beginRouletteEvent(data);});
+      socket.on('rouletteSpin',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;playRouletteSpin(data);});
+      socket.on('randomEventResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;if(data.square&&game.board[data.square.r][data.square.c]){const removed=game.board[data.square.r][data.square.c];game.board[data.square.r][data.square.c]=null;captured[removed.color==='w'?'b':'w'].push(removed);renderBoard();updateUI();}finishRandomEvent(data);});
+      socket.on('sacrificeResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;applySacrificeResult(data);});
+      socket.on('gravityTeleport',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;playGravityTeleport(data);});
+      socket.on('gravityResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventOutcome').textContent='GRAVITY COLLAPSED';$('eventMessage').textContent=data.reason==='no-pieces'?'No living piece was available to move.':'No empty square was available for the teleport.';setTimeout(()=>closeGravityEvent(data.id),2200);});
+      socket.on('tsunamiStrike',data=>{if(!game||activeRandomEvent?.id!==data.id)return;playTsunamiStrike(data);});
+      socket.on('tsunamiResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventOutcome').textContent='NO ELIGIBLE PIECES';$('eventMessage').textContent='The wave passed without taking a piece.';setTimeout(()=>{$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('tsunami-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;clock.last=Date.now();updateUI();},1800);});
+      socket.on('tsunamiExile',data=>{if(!game||activeRandomEvent?.id!==data.id)return;finishTsunamiExile(data);});
+      socket.on('tsunamiReturn',data=>{if(!game)return;returnTsunamiPiece(data);});
     }
     return socket;
   }
@@ -156,14 +169,14 @@
   function startGame(nextMode='local',color='w',code=null,s={minutes:0,increment:0}) {
     mode=nextMode;myColor=color;roomCode=code;settings={minutes:Number(s.minutes)||0,increment:Number(s.increment)||0};
     game=E.initialState();selected=null;history=[];captured={w:[],b:[]};busy=false;gameOver=false;drawOffered=false;
-    const initial=settings.minutes*60;clock={w:initial,b:initial,last:Date.now()};
+    const initial=settings.minutes*60;clock={w:initial,b:initial,last:Date.now()};eventPaused=false;activeRandomEvent=null;$('eventCinema').classList.add('hidden');
     ui.menu.classList.add('hidden');ui.game.classList.remove('hidden');
     ui.roomIndicator.textContent=mode==='online'?`ROOM ${roomCode}`:'LOCAL MATCH';
     ui.yourName.textContent=mode==='online'?`${names[myColor]} · You`:'White';
     ui.opponentName.textContent=mode==='online'?`${names[myColor==='w'?'b':'w']} · Opponent`:'Black';
     ui.opponentStatus.textContent=mode==='online'?(roomReady?'Connected':'Waiting'):'Ready to play';
     ui.yourStatus.textContent=mode==='online'?'Online':'Local game';
-    ui.boardWrap.classList.toggle('rotated',mode==='online'&&myColor==='b');
+    manualBoardFlip=false;ui.boardWrap.classList.toggle('rotated',boardIsRotated());
     ui.resign.disabled=false;ui.draw.disabled=false;ui.newGame.classList.toggle('hidden',mode!=='local');
     ui.board.setAttribute('aria-label','Ability Chess board');
     closeModal();renderBoard();updateUI();startClock();
@@ -174,10 +187,11 @@
     mode='local';roomCode=null;roomReady=false;game=null;selected=null;gameOver=false;
     const url=new URL(location.href);url.searchParams.delete('room');history.replaceState({},'',url);
   }
-  function currentPlayerCanMove() { return !gameOver&&!busy&&(mode!=='online'||game.turn===myColor); }
+  function currentPlayerCanMove() { return !gameOver&&!busy&&!eventPaused&&(mode!=='online'||game.turn===myColor); }
+  function boardIsRotated() { return (mode==='online'&&myColor==='b') !== manualBoardFlip; }
   function orderedSquares() {
     const arr=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++)arr.push({r,c});
-    return mode==='online'&&myColor==='b'?arr.reverse():arr;
+    return arr;
   }
   function renderBoard() {
     if(!game)return;
@@ -195,7 +209,7 @@
       return `<button class="square ${isLight?'light':'dark'} ${sel?'selected':''} ${last?'last-move':''} ${inCheck?'check-square':''}" data-r="${r}" data-c="${c}" aria-label="${String.fromCharCode(97+c)}${8-r}${p?' '+names[p.color]+' '+PIECE_NAME[p.type]:''}">${piece}${ability}${target?(p?'<span class="capture-ring"></span>':'<span class="move-dot"></span>'):''}</button>`;
     }).join('');
     ui.board.querySelectorAll('.square').forEach(el=>el.addEventListener('click',()=>onSquareClick(Number(el.dataset.r),Number(el.dataset.c))));
-    if(mode==='online'&&myColor==='b') ui.boardWrap.classList.add('rotated'); else ui.boardWrap.classList.remove('rotated');
+    ui.boardWrap.classList.toggle('rotated',boardIsRotated());
   }
   function onSquareClick(r,c) {
     if(!currentPlayerCanMove()) {if(mode==='online'&&game.turn!==myColor)showToast('Wait for your opponent.');return;}
@@ -295,6 +309,80 @@
     if(!selected)renderInspector(null);
     ui.resign.disabled=gameOver;ui.draw.disabled=gameOver||drawOffered;
   }
+  function beginSacrificeEvent(data){
+    eventPaused=true;activeRandomEvent={id:data.id,color:data.color,type:'sacrifice',phase:'select'};
+    const root=$('eventCinema');root.classList.remove('hidden','tsunami-mode');root.classList.add('sacrifice-mode');$('rouletteWheel').classList.add('hidden');$('rouletteBall').classList.add('hidden');
+    $('eventTitle').textContent='THE BLOOD OATH';$('eventOutcome').textContent='THE ALTAR IS WAITING';$('eventMessage').textContent=data.color===myColor?'THE ALTAR DEMANDS A LIFE. Choose one of your pieces. An enemy piece of equal rank will be claimed in return.':'A blood oath has been invoked. '+names[data.color].toUpperCase()+' must choose a piece. One of your matching pieces will be taken.';
+    $('eventControls').innerHTML='';
+    if(data.color===myColor){const choices=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color===myColor&&['p','n','b','r','q'].includes(p.type))choices.push({r,c,p});}if(!choices.length){$('eventOutcome').textContent='NO ELIGIBLE PIECES';return;}choices.forEach(({r,c,p})=>{const b=document.createElement('button');b.className='black-choice sacrifice-choice';b.innerHTML=`<span class="sacrifice-piece">${GLYPH[myColor][p.type]}</span><span>${PIECE_NAME[p.type].toUpperCase()}<small> ${String.fromCharCode(97+c)}${8-r} · OFFER THIS PIECE</small></span>`;b.onclick=()=>{if(!activeRandomEvent||activeRandomEvent.phase!=='select')return;activeRandomEvent.phase='waiting';$('eventControls').innerHTML='';$('eventOutcome').textContent='THE OATH HAS BEEN SEALED';$('eventMessage').textContent=`The ${PIECE_NAME[p.type]} has been offered. The altar is choosing its equal on the enemy side…`;const opponents=[];for(let y=0;y<8;y++)for(let x=0;x<8;x++){const q=game.board[y][x];if(q&&q.color!==myColor&&q.type===p.type)opponents.push({r:y,c:x,type:q.type});}socket.emit('sacrificeChoose',{id:data.id,own:{r,c},pieceType:p.type,opponents});};$('eventControls').append(b);});}
+    updateUI();
+  }
+  function applySacrificeResult(data){
+    if(data.ownSquare&&data.opponentSquare){const a=game.board[data.ownSquare.r][data.ownSquare.c],b=game.board[data.opponentSquare.r][data.opponentSquare.c];if(a&&b){game.board[data.ownSquare.r][data.ownSquare.c]=null;game.board[data.opponentSquare.r][data.opponentSquare.c]=null;captured[data.color].push(a);captured[data.color==='w'?'b':'w'].push(b);renderBoard();updateUI();$('eventOutcome').textContent='EQUAL SACRIFICE COMPLETE';$('eventMessage').textContent=`${names[data.color]} sacrificed a ${PIECE_NAME[data.pieceType]}; a random opposing ${PIECE_NAME[data.pieceType]} was also removed.`;}}
+    else {$('eventOutcome').textContent='NO MATCHING PIECE';$('eventMessage').textContent='The opponent has no living piece of the same type, so no sacrifice was made.';}
+    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('sacrifice-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;clock.last=Date.now();updateUI();},3200);
+  }
+  function beginGravityEvent(data){
+    eventPaused=true;activeRandomEvent={id:data.id,color:data.color,type:'gravity',phase:'incoming'};
+    const root=$('eventCinema');root.classList.remove('hidden','tsunami-mode','sacrifice-mode');root.classList.add('gravity-mode');
+    $('rouletteWheel').classList.add('hidden');$('rouletteBall').classList.add('hidden');$('eventTitle').textContent='GRAVITY FAILURE';
+    $('eventOutcome').textContent='EARTH IS LOSING ITS GRIP';$('eventMessage').textContent=data.color===myColor?'Gravity is collapsing around your army. One of your pieces will be torn from its square and pulled to a random empty location.':'Gravity is weakening around '+names[data.color]+'’s army. Watch as one of their pieces is pulled across the board.';
+    $('eventControls').innerHTML='';
+    if(data.color===myColor){const pieces=[],empty=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color===myColor)pieces.push({r,c,type:p.type});else if(!p)empty.push({r,c});}socket.emit('gravityCandidates',{id:data.id,pieces,empty});}
+    updateUI();
+  }
+  function playGravityTeleport(data){
+    activeRandomEvent.phase='teleporting';$('eventOutcome').textContent='GRAVITY HAS RELEASED';$('eventMessage').textContent=`A ${PIECE_NAME[data.pieceType]} is being ripped from its position and dragged through the air…`;
+    const card=document.querySelector('.event-card');card.classList.remove('gravity-surge');void card.offsetWidth;card.classList.add('gravity-surge');
+    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;const piece=game.board[data.from.r][data.from.c];if(piece&&!game.board[data.to.r][data.to.c]){game.board[data.from.r][data.from.c]=null;game.board[data.to.r][data.to.c]=piece;renderBoard();updateUI();$('eventOutcome').textContent='PIECE RELOCATED';$('eventMessage').textContent=`The ${PIECE_NAME[data.pieceType]} has reappeared at ${String.fromCharCode(97+data.to.c)}${8-data.to.r}.`; }else{$('eventOutcome').textContent='GRAVITY DISTORTION';$('eventMessage').textContent='The piece could not be relocated because the board changed.';}setTimeout(()=>closeGravityEvent(data.id),2300);},2600);
+  }
+  function closeGravityEvent(id){if(!activeRandomEvent||activeRandomEvent.id!==id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('gravity-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;clock.last=Date.now();updateUI();}
+  function beginTsunamiEvent(data){
+    eventPaused=true;activeRandomEvent={id:data.id,color:data.color,type:'tsunami',phase:'incoming'};
+    const root=$('eventCinema');root.classList.remove('hidden');root.classList.add('tsunami-mode');
+    $('eventTitle').textContent='TSUNAMI · BOARD DEVASTATION';
+    $('eventMessage').textContent=data.color===myColor?'A tsunami is approaching your army…':'A tsunami is approaching '+names[data.color]+'’s army. Watch closely.';
+    $('eventOutcome').textContent='THE WAVE IS RISING…';$('eventControls').innerHTML='';$('rouletteWheel').classList.add('hidden');$('rouletteBall').classList.add('hidden');
+    if(data.color===myColor){const pieces=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color===data.color&&['p','n','b','r','q'].includes(p.type))pieces.push({r,c,type:p.type});}socket.emit('tsunamiCandidates',{id:data.id,pieces});}
+    updateUI();
+  }
+  function playTsunamiStrike(data){
+    activeRandomEvent.phase='impact';$('eventMessage').textContent='THE WAVE HAS REACHED THE BOARD!';$('eventOutcome').textContent='A piece is being swept away…';
+    const card=document.querySelector('.event-card');card.classList.remove('tsunami-impact');void card.offsetWidth;card.classList.add('tsunami-impact');
+    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;const piece=game.board[data.square.r][data.square.c];if(piece){tsunamiExiles.set(data.id,{piece:JSON.parse(JSON.stringify(piece)),square:data.square,color:data.color});game.board[data.square.r][data.square.c]=null;renderBoard();updateUI();}if(data.color===myColor)socket.emit('tsunamiRemoved',{id:data.id});},2600);
+  }
+  function finishTsunamiExile(data){
+    if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;
+    activeRandomEvent.phase='exile';$('eventOutcome').textContent='PIECE SWEPT AWAY · RETURNS AFTER 3 OF THEIR MOVES';
+    $('eventMessage').textContent=`${names[data.color]}'s ${PIECE_NAME[data.pieceType]} is temporarily removed. It returns after ${data.returnAfterOwnMoves} moves by ${names[data.color]}.`;
+    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('tsunami-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;clock.last=Date.now();updateUI();},2300);
+  }
+  function returnTsunamiPiece(data){
+    const saved=tsunamiExiles.get(data.id);if(!saved)return;let {r,c}=data.square;
+    if(game.board[r][c]){let best=null,dist=999;for(let y=0;y<8;y++)for(let x=0;x<8;x++)if(!game.board[y][x]){const d=Math.abs(y-r)+Math.abs(x-c);if(d<dist){dist=d;best={r:y,c:x};}}if(best){r=best.r;c=best.c;}else{showToast('A swept piece could not return: the board is full.');tsunamiExiles.delete(data.id);return;}}
+    game.board[r][c]=saved.piece;tsunamiExiles.delete(data.id);renderBoard();updateUI();showToast(`${names[data.color]}'s ${PIECE_NAME[saved.piece.type]} has returned after three moves!`);
+  }
+  function beginRouletteEvent(data){
+    eventPaused=true;activeRandomEvent={id:data.id,color:data.color,phase:'choice'};
+    const root=$('eventCinema');root.classList.remove('hidden','tsunami-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');$('eventTitle').textContent='ROULETTE · RED OR BLACK';
+    $('eventMessage').textContent=(data.color===myColor?'Your clock has lost 30 seconds. Choose a colour.':`${names[data.color]} lost 30 seconds and must choose. You are watching.`);
+    $('eventOutcome').textContent='The wheel is ready…';$('eventControls').innerHTML='';$('rouletteWheel').classList.remove('spinning');$('rouletteBall').classList.remove('spinning');
+    if(data.color===myColor){for(const choice of ['red','black']){const b=document.createElement('button');b.textContent=choice.toUpperCase();b.className=choice==='black'?'black-choice':'';b.onclick=()=>{if(!activeRandomEvent||activeRandomEvent.phase!=='choice')return;activeRandomEvent.phase='spinning';$('eventControls').innerHTML='';$('eventMessage').textContent='Your prediction is locked. Watch the roulette…';socket.emit('rouletteChoose',{id:data.id,choice});};$('eventControls').append(b);}}
+    updateUI();
+  }
+  function playRouletteSpin(data){
+    activeRandomEvent.phase=data.won?'select':'penalty';$('eventMessage').textContent=`${names[data.color]} chose ${data.choice.toUpperCase()}. The ball is spinning…`;
+    $('eventOutcome').textContent='';$('rouletteWheel').classList.remove('spinning');$('rouletteBall').classList.remove('spinning');void $('rouletteWheel').offsetWidth;$('rouletteWheel').classList.add('spinning');$('rouletteBall').classList.add('spinning');
+    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventOutcome').textContent=`BALL LANDED ON ${data.result.toUpperCase()} · ${data.won?'CORRECT!':'WRONG!'}`;
+      if(!data.won){$('eventMessage').textContent=data.color===myColor?'Wrong prediction. One of your pawns will be sacrificed.':'Wrong prediction. A pawn belonging to '+names[data.color]+' will be removed.';if(data.color===myColor){const pawns=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color===data.color&&p.type==='p')pawns.push({r,c});}socket.emit('roulettePenaltyPawn',{id:data.id,pawns});}}
+      else {$('eventMessage').textContent=data.color===myColor?'Correct prediction! Choose an opponent pawn to eliminate.':names[data.color]+' won. They are choosing one of your pawns.';if(data.color===myColor){const pawns=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color!==data.color&&p.type==='p')pawns.push({r,c});}if(!pawns.length){socket.emit('rouletteSelectPawn',{id:data.id,square:null});return;}$('eventControls').innerHTML='';pawns.forEach(sq=>{const b=document.createElement('button');b.className='black-choice';b.textContent=`${String.fromCharCode(97+sq.c)}${8-sq.r}`;b.onclick=()=>{activeRandomEvent.phase='waiting';$('eventControls').innerHTML='';$('eventMessage').textContent='Pawn selected. Waiting for the board update…';socket.emit('rouletteSelectPawn',{id:data.id,square:sq});};$('eventControls').append(b);});}}
+    },3300);
+  }
+  function finishRandomEvent(data){
+    if(data.reason==='reward')$('eventOutcome').textContent='OPPONENT PAWN ELIMINATED';else if(data.reason==='penalty')$('eventOutcome').textContent='YOUR PAWN WAS LOST';else $('eventOutcome').textContent='No eligible pawns remained.';
+    $('eventMessage').textContent='Event complete. Both boards are synchronized.';
+    setTimeout(()=>{$('eventCinema').classList.add('hidden');eventPaused=false;activeRandomEvent=null;clock.last=Date.now();updateUI();},1700);
+  }
   function formatClock(seconds) {
     if(!settings.minutes)return '∞';
     seconds=Math.max(0,seconds);const m=Math.floor(seconds/60),s=Math.floor(seconds%60);
@@ -303,9 +391,10 @@
   function startClock() {
     stopClock();clock.last=Date.now();
     clockTimer=setInterval(()=>{
-      if(!game||gameOver||busy||!settings.minutes)return;
+      if(!game||gameOver||busy||eventPaused||!settings.minutes)return;
       const now=Date.now(),elapsed=Math.min(1,(now-clock.last)/1000);clock.last=now;
       clock[game.turn]-=elapsed;
+      if(mode==='online'&&socket)if(game.turn===myColor)socket.emit('clockLoss',{seconds:elapsed});
       if(clock[game.turn]<=0){clock[game.turn]=0;gameOver=true;stopClock();const winner=game.turn==='w'?'Black':'White';const msg=`Time out — ${winner} wins.`;updateUI();if(mode==='online'&&socket)socket.emit('gameEnd',{title:msg});showEndModal(msg);return;}
       ui.blackClock.textContent=formatClock(clock.b);ui.whiteClock.textContent=formatClock(clock.w);
     },100);
@@ -325,6 +414,7 @@
   $('backToMenuBtn').addEventListener('click',()=>{if(mode==='online'&&socket)socket.emit('gameEnd',{title:'A player left the match.'});goMenu();});
   $('rulesBtn').addEventListener('click',showRules);
   $('gameRulesBtn').addEventListener('click',showRules);
+  $('flipBoardBtn').addEventListener('click',()=>{manualBoardFlip=!manualBoardFlip;ui.boardWrap.classList.toggle('rotated',boardIsRotated());$('flipBoardBtn').setAttribute('aria-pressed',String(manualBoardFlip));showToast(boardIsRotated()?'Board rotated.':'Board returned to your side.');});
   function showRules(){showModal(`<div class="modal-kicker">HOW TO PLAY</div><h2 class="modal-title">Classic chess. Evolving pieces.</h2><p class="modal-copy">All standard chess movement and win conditions apply, with one new rule: a capturing piece inherits every movement ability its captured target has accumulated.</p><ul class="modal-list"><li>Abilities stack permanently for the rest of the game.</li><li>A pawn that reaches the last rank can promote and keeps all inherited abilities.</li><li>Inherited Pawn ability lets any piece use pawn-style forward movement and diagonal captures.</li><li>Inherited King ability grants one-square movement; only the actual King is the royal piece.</li><li>Check, checkmate, stalemate, castling and en passant remain active.</li></ul><button id="rulesClose" class="btn btn-primary modal-primary">Got it</button>`);$('rulesClose').onclick=closeModal;}
   ui.resign.addEventListener('click',()=>{
     if(gameOver)return;

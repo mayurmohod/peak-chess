@@ -13,7 +13,7 @@
     <header class="brand-row">
       <div class="brand-mark">A<span>♜</span></div>
       <div><div class="eyebrow">A NEW KIND OF CHESS</div><h1>ABILITY <span>CHESS</span></h1></div>
-      <div class="version-tag">BETA 1.1 · CINEMATIC CAPTURES</div>
+      <div class="version-tag">BETA 1.8 · MOBILE + FLIP FIX</div>
     </header>
     <section class="hero-grid">
       <div class="hero-copy">
@@ -58,7 +58,7 @@
       <button class="back-button" id="backToMenuBtn" title="Back to menu">←</button>
       <div class="mini-brand"><span>♜</span> ABILITY CHESS</div>
       <div class="room-indicator" id="roomIndicator">LOCAL MATCH</div>
-      <button class="icon-button" id="gameRulesBtn" title="Rules">?</button>
+      <button class="flip-board-btn" id="flipBoardBtn" type="button" title="Flip board" aria-label="Flip board" aria-pressed="false">⇅ <span>Flip board</span></button><button class="icon-button" id="gameRulesBtn" title="Rules">?</button>
     </header>
     <div class="game-layout">
       <section class="board-column">
@@ -112,6 +112,13 @@
     </div>
   </div>
   <div id="toast" class="toast hidden"></div>
+  <section id="eventCinema" class="event-cinema hidden" aria-live="assertive">
+    <div class="event-card"><div class="event-kicker">RANDOM EVENT · 30 SECONDS LOST</div><h2 id="eventTitle">ROULETTE</h2>
+      <p id="eventMessage">Both players are watching. Waiting for the active player…</p>
+      <div class="roulette-stage"><div class="roulette-wheel" id="rouletteWheel"><div class="roulette-center">♜</div></div><div class="roulette-ball" id="rouletteBall">●</div></div>
+      <div id="eventControls" class="event-controls"></div><div id="eventOutcome" class="event-outcome"></div>
+    </div>
+  </section>
 
   <section id="captureCinema" class="capture-cinema hidden" aria-live="polite" aria-label="3D capture cinematic">
     <canvas id="captureCanvas"></canvas>
@@ -124,7 +131,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
   <script src="/cinematic.js"></script>
-  <script src="/network.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
   <script src="/engine.js"></script>
   <script src="/app.js"></script>
 </body>

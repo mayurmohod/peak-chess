@@ -30,3 +30,106 @@
 @keyframes fallbackCharge{0%{transform:translateX(-48vw) scale(.5) rotate(-25deg);opacity:0}75%{transform:translateX(4vw) scale(1.18) rotate(8deg);opacity:1}100%{transform:translateX(0) scale(1) rotate(0);opacity:1}}
 @keyframes fallbackFall{0%{transform:rotate(0) scale(1);opacity:1}100%{transform:rotate(82deg) translate(30px,70px) scale(.35);opacity:0}}
 @keyframes fallbackBurst{0%{opacity:0;transform:scale(.1)}50%{opacity:1;transform:scale(1.4)}100%{opacity:0;transform:scale(1.8)}}
+
+.event-cinema{position:fixed;z-index:1000;inset:0;background:radial-gradient(circle at 50% 42%,#303322 0,#11140f 62%,#070907 100%);display:grid;place-items:center;padding:18px;color:#f5eedc}.event-cinema.hidden{display:none}.event-card{width:min(560px,96vw);text-align:center;border:1px solid #81994b;border-radius:22px;padding:26px 22px;background:linear-gradient(145deg,#20251b,#10130f);box-shadow:0 25px 90px #000b}.event-kicker{font-size:11px;letter-spacing:3px;color:#a8d36a}.event-card h2{font-size:clamp(28px,7vw,48px);margin:10px 0;color:#f4d17b}.event-card p{color:#d4d0c4}.roulette-stage{height:220px;position:relative;display:grid;place-items:center;margin:12px auto}.roulette-wheel{width:190px;height:190px;border-radius:50%;border:9px solid #d2b16b;background:repeating-conic-gradient(#a9232d 0deg 30deg,#161616 30deg 60deg);box-shadow:0 0 35px #d6a64b66,inset 0 0 0 5px #21170d;display:grid;place-items:center}.roulette-wheel.spinning{animation:rouletteSpin 3.2s cubic-bezier(.12,.7,.08,1) forwards}.roulette-center{width:58px;height:58px;border-radius:50%;background:#c9a65e;color:#241b0e;display:grid;place-items:center;font-size:30px;border:4px solid #f3df9b}.roulette-ball{position:absolute;top:12px;left:calc(50% + 74px);font-size:24px;color:#fff;text-shadow:0 0 8px #fff;transform-origin:-74px 84px}.roulette-ball.spinning{animation:ballSpin 3.2s ease-out forwards}.event-controls{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin:16px 0}.event-controls button{border:0;border-radius:10px;padding:13px 25px;font-weight:800;cursor:pointer;color:white;background:#9c2029}.event-controls button.black-choice{background:#222;border:1px solid #aaa}.event-controls button:disabled{opacity:.4}.event-outcome{min-height:28px;color:#f4d17b;font-weight:700}@keyframes rouletteSpin{to{transform:rotate(1440deg)}}@keyframes ballSpin{to{transform:rotate(-1800deg)}}
+
+/* Random Event 2: cinematic tsunami */
+.event-cinema.tsunami-mode{background:radial-gradient(ellipse at 50% 70%,#0b5b78 0,#092d43 38%,#06121d 78%,#02070b 100%);overflow:hidden}
+.event-cinema.tsunami-mode .event-card{position:relative;z-index:2;overflow:hidden;border-color:#71d7ef;background:linear-gradient(160deg,#10384aee,#071723f5);box-shadow:0 0 65px #16b9e888,0 25px 90px #000d}
+.event-cinema.tsunami-mode .event-card:before{content:"";position:absolute;z-index:-1;left:-35%;right:-35%;height:58%;bottom:-70%;border-radius:48% 52% 0 0;background:linear-gradient(180deg,#c7f6ff 0%,#36c4e7 12%,#087da9 42%,#06466c 100%);box-shadow:0 -16px 35px #a8f2ff88;animation:tsunamiSurge 3.1s cubic-bezier(.16,.72,.22,1) forwards}
+.event-cinema.tsunami-mode .event-card:after{content:"〰 〰 〰 〰 〰";position:absolute;z-index:-1;left:-20%;right:-20%;bottom:8%;font-size:clamp(24px,6vw,54px);letter-spacing:8px;color:#d9fbff;text-shadow:0 0 18px #70eaff;white-space:nowrap;opacity:0;animation:tsunamiFoam 3.2s ease-out forwards}
+.event-cinema.tsunami-mode .event-kicker{color:#8cecff}.event-cinema.tsunami-mode .event-card h2{color:#b9f3ff;text-shadow:0 0 25px #36d7ff}.event-cinema.tsunami-mode .roulette-stage{display:none}
+.event-cinema.tsunami-mode .event-outcome{color:#a8f1ff}
+.event-cinema.tsunami-mode.tsunami-impact .event-card{animation:tsunamiShake .55s ease-in-out 3}
+@keyframes tsunamiSurge{0%{transform:translateY(0) rotate(-4deg)}45%{transform:translateY(-210%) rotate(3deg)}75%{transform:translateY(-175%) rotate(-2deg)}100%{transform:translateY(-190%) rotate(0)}}
+@keyframes tsunamiFoam{0%{opacity:0;transform:translateX(-15%) translateY(40px)}45%{opacity:.9}100%{opacity:0;transform:translateX(15%) translateY(-100px)}}
+@keyframes tsunamiShake{0%,100%{transform:translate(0,0)}20%{transform:translate(-8px,3px)}40%{transform:translate(8px,-3px)}60%{transform:translate(-5px,-2px)}80%{transform:translate(5px,2px)}}
+
+/* Random Event 3: the Blood Oath — horror ritual presentation */
+.event-cinema.sacrifice-mode{overflow:hidden;background:radial-gradient(ellipse at 50% 42%,#501016 0%,#21080d 32%,#090609 72%,#020203 100%);animation:altarPulse 2.8s ease-in-out infinite}
+.event-cinema.sacrifice-mode:before{content:"";position:absolute;inset:-20%;pointer-events:none;opacity:.6;background:repeating-linear-gradient(112deg,transparent 0 42px,#8d17201c 43px 45px,transparent 46px 90px),radial-gradient(ellipse at 50% 100%,#b51d292e,transparent 55%);animation:altarDrift 13s linear infinite}
+.event-cinema.sacrifice-mode:after{content:"†";position:absolute;left:50%;top:50%;transform:translate(-50%,-53%);font: min(58vw,440px)/1 Georgia,serif;color:#d51c2b0c;text-shadow:0 0 65px #e51c2c22;pointer-events:none}
+.event-cinema.sacrifice-mode .event-card{position:relative;z-index:2;overflow:hidden;width:min(620px,96vw);border:1px solid #8e2832;border-radius:4px;background:linear-gradient(160deg,#210b10f5,#090609f8 70%);box-shadow:0 0 0 1px #28070b,0 0 55px #b20d2866,0 30px 100px #000;animation:altarCardIn .8s cubic-bezier(.2,.8,.2,1) both}
+.event-cinema.sacrifice-mode .event-card:before{content:"";position:absolute;inset:10px;border:1px solid #a22b354c;pointer-events:none;background:repeating-radial-gradient(circle at 50% 48%,transparent 0 34px,#b21c2920 35px 36px,transparent 37px 69px);opacity:.65}
+.event-cinema.sacrifice-mode .event-card:after{content:"✦     †     ✦";display:block;color:#9b2630;letter-spacing:20px;font-size:17px;margin:8px 0 0;text-shadow:0 0 18px #b31226}
+.event-cinema.sacrifice-mode .event-kicker{color:#e45b66;text-shadow:0 0 14px #d0182c;letter-spacing:4px;font-weight:900}
+.event-cinema.sacrifice-mode .event-card h2{color:#f2d6d3;font-family:Georgia,serif;letter-spacing:3px;text-shadow:0 0 9px #d21b2e,0 0 30px #a20b1d;animation:altarTitle 2.2s ease-in-out infinite}
+.event-cinema.sacrifice-mode .event-card p{color:#d0aeb0;line-height:1.65;text-transform:uppercase;font-size:11px;letter-spacing:1.2px}
+.event-cinema.sacrifice-mode .event-stage{display:none}.event-cinema.sacrifice-mode .roulette-stage{display:none}
+.event-cinema.sacrifice-mode .event-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:9px;margin:20px 0 15px}
+.event-cinema.sacrifice-mode .event-controls button.sacrifice-choice{display:flex;align-items:center;justify-content:flex-start;gap:12px;text-align:left;min-height:66px;padding:9px 12px;border:1px solid #67202a;border-radius:3px;background:linear-gradient(145deg,#2a0c12,#10070a);box-shadow:inset 0 0 20px #8b0e1b22,0 5px 16px #0008;color:#f1d8d7;transition:.22s}
+.event-cinema.sacrifice-mode .event-controls button.sacrifice-choice:hover{border-color:#e34a55;background:linear-gradient(145deg,#57101b,#1a080d);box-shadow:0 0 22px #c0182e66;transform:translateY(-2px)}
+.sacrifice-piece{font:34px/1 Georgia,serif;color:#f1d8d7;text-shadow:0 0 12px #e3223a;min-width:34px;text-align:center}
+.sacrifice-choice small{display:block;margin-top:4px;font-size:8px;letter-spacing:1px;color:#c77b82}
+.event-cinema.sacrifice-mode .event-outcome{color:#ff727b;letter-spacing:2px;font-family:Georgia,serif;text-shadow:0 0 16px #d20e28;min-height:30px}
+.event-cinema.sacrifice-mode .event-card button{position:relative;z-index:2}
+@keyframes altarPulse{0%,100%{filter:saturate(.9) brightness(.86)}50%{filter:saturate(1.3) brightness(1.08)}}
+@keyframes altarDrift{to{transform:rotate(360deg)}}
+@keyframes altarCardIn{0%{opacity:0;transform:scale(.88) translateY(24px);filter:blur(8px)}70%{opacity:1;transform:scale(1.02)}100%{transform:scale(1);filter:blur(0)}}
+@keyframes altarTitle{0%,100%{text-shadow:0 0 8px #d21b2e,0 0 22px #a20b1d}50%{text-shadow:0 0 15px #ff3448,0 0 42px #c10b25}}
+@media(max-width:520px){.event-cinema.sacrifice-mode .event-card{padding:22px 15px}.event-cinema.sacrifice-mode .event-card h2{font-size:30px;letter-spacing:2px}.event-cinema.sacrifice-mode .event-controls{grid-template-columns:1fr 1fr}.event-cinema.sacrifice-mode .event-controls button.sacrifice-choice{min-height:58px;padding:7px}.sacrifice-piece{font-size:28px}}
+@media(prefers-reduced-motion:reduce){.event-cinema.sacrifice-mode,.event-cinema.sacrifice-mode:before,.event-cinema.sacrifice-mode .event-card,.event-cinema.sacrifice-mode .event-card h2{animation:none}}
+
+/* Board orientation control */
+.flip-board-btn{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 12px;border:1px solid #52683b;border-radius:9px;background:linear-gradient(145deg,#26331e,#151a13);color:#dce8cf;font-size:11px;font-weight:700;touch-action:manipulation}
+.flip-board-btn[aria-pressed="true"]{border-color:#a8d963;color:#c8ee92;box-shadow:0 0 14px #8fc34b25}
+.game-header .icon-button{flex:0 0 34px}
+.board-wrap.rotated .coordinates-left,.board-wrap.rotated .coordinates-bottom{transform:rotate(180deg)}
+
+/* Mobile-first event overlays: keep every choice reachable on short phone screens. */
+@media(max-width:600px){
+  .game-header{gap:8px;margin-bottom:13px}
+  .flip-board-btn{margin-left:auto;min-height:42px;padding:0 11px;font-size:11px;white-space:nowrap}
+  .flip-board-btn span{display:inline}
+  .game-header .icon-button{width:38px;height:38px;flex:0 0 38px}
+  .game-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+  .board-column{width:100%;max-width: min(100%, 620px);margin:0 auto}
+  .board-wrap{width:calc(100% - 18px);margin:0 0 17px 18px}
+  .chess-board{touch-action:manipulation}
+  .square .piece{font-size:clamp(25px,8.4vw,54px)}
+  .event-cinema{padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));place-items:center;overflow-y:auto;overscroll-behavior:contain}
+  .event-cinema .event-card{width:min(100%,560px);max-height:calc(100dvh - 20px);overflow-y:auto;overscroll-behavior:contain;padding:22px 15px;border-radius:13px}
+  .event-cinema .event-kicker{font-size:9px;letter-spacing:2px;line-height:1.5}
+  .event-cinema .event-card h2{font-size:clamp(25px,8vw,36px);line-height:1.1;margin:10px 0}
+  .event-cinema .event-card p{font-size:12px;line-height:1.55;margin:10px 0}
+  .event-cinema .event-controls{gap:8px;margin:14px 0}
+  .event-cinema .event-controls button{min-height:48px;padding:12px 14px;font-size:13px;touch-action:manipulation}
+  .event-cinema.sacrifice-mode .event-card{width:100%;padding:20px 13px;max-height:calc(100dvh - 20px)}
+  .event-cinema.sacrifice-mode .event-card:before{inset:7px}
+  .event-cinema.sacrifice-mode .event-card h2{font-size:clamp(25px,8vw,34px);letter-spacing:1.5px}
+  .event-cinema.sacrifice-mode .event-card p{font-size:10px;letter-spacing:.8px;line-height:1.55}
+  .event-cinema.sacrifice-mode .event-controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0 10px}
+  .event-cinema.sacrifice-mode .event-controls button.sacrifice-choice{min-width:0;min-height:64px;padding:8px 7px;gap:7px;font-size:11px;overflow:hidden}
+  .sacrifice-piece{font-size:27px;min-width:28px}
+  .sacrifice-choice small{font-size:8px;line-height:1.3;overflow-wrap:anywhere}
+  .event-cinema.sacrifice-mode .event-outcome{font-size:12px;line-height:1.4;letter-spacing:1px}
+  .event-cinema.sacrifice-mode .event-card:after{letter-spacing:10px;margin-top:5px}
+  .event-cinema.tsunami-mode .event-card{width:100%}
+  .event-cinema .roulette-stage{height:160px;margin:8px auto}
+  .event-cinema .roulette-wheel{width:140px;height:140px}
+  .event-cinema .roulette-ball{left:calc(50% + 52px);transform-origin:-52px 64px}
+}
+@media(max-height:650px) and (max-width:600px){
+  .event-cinema{align-items:start}
+  .event-cinema .event-card{margin:auto 0}
+  .event-cinema.sacrifice-mode .event-controls{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .event-cinema.sacrifice-mode .event-controls button.sacrifice-choice{min-height:56px}
+}
+
+
+/* EVENT 4 · GRAVITY FAILURE: planetary collapse cinematic */
+.event-cinema.gravity-mode{background:radial-gradient(ellipse at 50% 45%,#29364b 0%,#080b14 48%,#020307 100%);isolation:isolate}
+.event-cinema.gravity-mode:before{content:'';position:absolute;inset:-35%;z-index:-1;background:repeating-radial-gradient(ellipse at center,transparent 0 42px,#8ab8ff12 44px 46px,transparent 49px 76px);animation:gravityWobble 7s ease-in-out infinite;transform-origin:center}
+.event-cinema.gravity-mode:after{content:'◉';position:absolute;z-index:0;left:50%;top:48%;transform:translate(-50%,-50%);font:clamp(150px,32vw,330px)/1 Georgia,serif;color:#a8c8ff12;text-shadow:0 0 45px #6faaff55,0 0 100px #547edc55;pointer-events:none;animation:gravityPlanet 5s ease-in-out infinite}
+.event-cinema.gravity-mode .event-card{position:relative;z-index:1;border:1px solid #7899c866;background:linear-gradient(145deg,#111a2beF,#080c16f5);box-shadow:0 0 55px #4c7cc833,inset 0 0 35px #729bdf12;animation:gravityCardIn .7s ease-out both}
+.event-cinema.gravity-mode .event-kicker{color:#9fc7ff;letter-spacing:3px}
+.event-cinema.gravity-mode .event-card h2{color:#e4efff;text-shadow:0 0 12px #7eb5ff,0 0 35px #477edc;letter-spacing:3px}
+.event-cinema.gravity-mode .event-outcome{color:#b5d4ff;text-shadow:0 0 18px #6da8ff;letter-spacing:2px}
+.event-cinema.gravity-mode .event-card p{color:#d0dbee}
+.event-cinema.gravity-mode .event-card.gravity-surge{animation:gravitySurge 2.5s cubic-bezier(.2,.7,.2,1) both}
+@keyframes gravityWobble{0%,100%{transform:rotate(0) scale(1);opacity:.35}50%{transform:rotate(12deg) scale(.82);opacity:.9}}
+@keyframes gravityPlanet{0%,100%{transform:translate(-50%,-50%) scale(1);opacity:.45}50%{transform:translate(-50%,-50%) scale(.76);opacity:.95}}
+@keyframes gravityCardIn{from{opacity:0;transform:scale(.82) translateY(25px);filter:blur(8px)}to{opacity:1;transform:scale(1);filter:blur(0)}}
+@keyframes gravitySurge{0%,100%{transform:translate(0,0) scale(1);filter:brightness(1)}15%{transform:translate(-5px,3px) scale(1.015);filter:brightness(1.35)}30%{transform:translate(5px,-3px) scale(.99)}55%{transform:translate(-3px,2px) scale(1.025);filter:brightness(.72)}75%{transform:translate(3px,-2px) scale(.98);filter:brightness(1.3)}}
+@media(max-width:600px){.event-cinema.gravity-mode .event-card{width:100%;padding:24px 16px}.event-cinema.gravity-mode .event-card h2{font-size:clamp(27px,8vw,38px);letter-spacing:2px}.event-cinema.gravity-mode .event-card p{font-size:13px;line-height:1.6}}
+@media(prefers-reduced-motion:reduce){.event-cinema.gravity-mode:before,.event-cinema.gravity-mode:after,.event-cinema.gravity-mode .event-card,.event-cinema.gravity-mode .event-card.gravity-surge{animation:none}}
