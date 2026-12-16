@@ -57,6 +57,26 @@
     $('modalCloseBtn').classList.toggle('hidden',!closable);
   }
   function closeModal() { ui.modal.classList.add('hidden'); }
+  const defaultAppearance={background:'#10130f',light:'#e9d6b6',dark:'#ad825f'};
+  function readAppearance(){try{return {...defaultAppearance,...JSON.parse(localStorage.getItem('abilityChessAppearance')||'{}')}}catch(_){return {...defaultAppearance}}}
+  function applyAppearance(a){
+    document.documentElement.style.setProperty('--match-bg',a.background);
+    document.documentElement.style.setProperty('--square-light',a.light);
+    document.documentElement.style.setProperty('--square-dark',a.dark);
+  }
+  let matchAppearance=readAppearance();applyAppearance(matchAppearance);
+  function openAppearance(){
+    showModal(`<div class="modal-kicker">YOUR MATCH · YOUR STYLE</div><h2 class="modal-title">Customize appearance</h2><p class="modal-copy">Choose the match background and both board-square colours. These settings change only your view, so each online player can use their own style.</p>
+      <div class="appearance-grid">
+        <label class="appearance-row"><span><strong>Match background</strong><small>Colour behind the board and panels</small></span><input type="color" id="appearanceBackground" value="${matchAppearance.background}"></label>
+        <label class="appearance-row"><span><strong>Light board squares</strong><small>Colour of the lighter squares</small></span><input type="color" id="appearanceLight" value="${matchAppearance.light}"></label>
+        <label class="appearance-row"><span><strong>Dark board squares</strong><small>Colour of the darker squares</small></span><input type="color" id="appearanceDark" value="${matchAppearance.dark}"></label>
+      </div><div class="appearance-actions"><button class="btn btn-soft" id="appearanceReset" type="button">Reset defaults</button><button class="btn btn-primary" id="appearanceDone" type="button">Done</button></div>`);
+    const get=()=>({background:$('appearanceBackground').value,light:$('appearanceLight').value,dark:$('appearanceDark').value});
+    ['appearanceBackground','appearanceLight','appearanceDark'].forEach(id=>$(id).addEventListener('input',()=>applyAppearance(get())));
+    $('appearanceReset').addEventListener('click',()=>{matchAppearance={...defaultAppearance};$('appearanceBackground').value=matchAppearance.background;$('appearanceLight').value=matchAppearance.light;$('appearanceDark').value=matchAppearance.dark;applyAppearance(matchAppearance);});
+    $('appearanceDone').addEventListener('click',()=>{matchAppearance=get();applyAppearance(matchAppearance);try{localStorage.setItem('abilityChessAppearance',JSON.stringify(matchAppearance))}catch(_){}closeModal();showToast('Match appearance saved on this device.');});
+  }
   $('modalCloseBtn').addEventListener('click',closeModal);
   ui.modal.addEventListener('click',e=>{if(e.target===ui.modal)closeModal();});
 
@@ -133,7 +153,7 @@
       socket.on('drawResponse',data=>{if(data.accept){endGame('Draw agreed.');showToast('Your opponent accepted the draw.');}else showToast('Your opponent declined the draw.');});
       socket.on('randomEventStart',data=>{if(mode!=='online'||!game)return;if(data.type==='tsunami')beginTsunamiEvent(data);else if(data.type==='sacrifice')beginSacrificeEvent(data);else if(data.type==='gravity')beginGravityEvent(data);else beginRouletteEvent(data);});
       socket.on('rouletteSpin',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;playRouletteSpin(data);});
-      socket.on('randomEventResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;if(data.square&&game.board[data.square.r][data.square.c]){const removed=game.board[data.square.r][data.square.c];game.board[data.square.r][data.square.c]=null;captured[removed.color==='w'?'b':'w'].push(removed);renderBoard();updateUI();}finishRandomEvent(data);});
+      socket.on('randomEventResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;const squares=data.squares|| (data.square?[data.square]:[]);animateEventSquares(squares,'event-vanish',1050).then(()=>{for(const sq of squares){const removed=game.board[sq.r]?.[sq.c];if(removed&&removed.type==='p'){game.board[sq.r][sq.c]=null;captured[removed.color==='w'?'b':'w'].push(removed);}}renderBoard();updateUI();finishRandomEvent(data);});});
       socket.on('sacrificeResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;applySacrificeResult(data);});
       socket.on('gravityTeleport',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;playGravityTeleport(data);});
       socket.on('gravityResolved',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventOutcome').textContent='GRAVITY COLLAPSED';$('eventMessage').textContent=data.reason==='no-pieces'?'No living piece was available to move.':'No empty square was available for the teleport.';setTimeout(()=>closeGravityEvent(data.id),2200);});
@@ -194,6 +214,18 @@
   function orderedSquares() {
     const arr=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++)arr.push({r,c});
     return arr;
+  }
+  function animateEventSquares(squares, effect='event-vanish', duration=1050) {
+    const elements=[];
+    for(const sq of squares||[]){
+      const el=ui.board.querySelector(`.square[data-r="${sq.r}"][data-c="${sq.c}"]`);
+      if(el){el.classList.remove('event-vanish','event-arrive','event-pulse');void el.offsetWidth;el.classList.add(effect);elements.push(el);}
+    }
+    return new Promise(resolve=>setTimeout(()=>{elements.forEach(el=>el.classList.remove(effect));resolve();},duration));
+  }
+  function showEventArrival(square){
+    const el=ui.board.querySelector(`.square[data-r="${square.r}"][data-c="${square.c}"]`);
+    if(el){el.classList.remove('event-arrive');void el.offsetWidth;el.classList.add('event-arrive');setTimeout(()=>el.classList.remove('event-arrive'),1200);}
   }
   function renderBoard() {
     if(!game)return;
@@ -269,7 +301,7 @@
     const result=E.applyMove(game,move,promotion);
     if(!result){busy=false;return;}
     game=result.state;
-    if(mode==='local'&&tsunamiLocalExile&&tsunamiLocalExile.color===player){tsunamiLocalExile.ownMoves++;if(tsunamiLocalExile.ownMoves>=3){const saved=tsunamiExiles.get(tsunamiLocalExile.id);if(saved){let pos=saved.square;if(game.board[pos.r][pos.c]){pos=null;for(let y=0;y<8&&!pos;y++)for(let x=0;x<8;x++)if(!game.board[y][x]){pos={r:y,c:x};break;}}if(pos){game.board[pos.r][pos.c]=saved.piece;showToast(`${names[saved.color]}'s ${PIECE_NAME[saved.piece.type]} has returned after three moves!`);}tsunamiExiles.delete(tsunamiLocalExile.id);}tsunamiLocalExile=null;}}
+    if(mode==='local'&&tsunamiLocalExile&&tsunamiLocalExile.color===player){tsunamiLocalExile.ownMoves++;if(tsunamiLocalExile.ownMoves>=3){const saved=tsunamiExiles.get(tsunamiLocalExile.id);if(saved){await restoreTsunamiPiece(saved,saved.square,saved.id);showToast(`${names[saved.color]}'s ${PIECE_NAME[saved.piece.type]} has returned after three moves!`);tsunamiExiles.delete(tsunamiLocalExile.id);}tsunamiLocalExile=null;}}
     if(result.captured)captured[player].push(result.captured);
     if(settings.minutes>0)clock[player]+=settings.increment;
     clock.last=Date.now();history.push({color:player,move,promotion,captured:result.captured,gained:result.gained,fen:E.fenLike(game)});
@@ -318,7 +350,7 @@
     const e=activeRandomEvent;if(!e||e.id!==data.id)return;
     const finish=(eventName,payload)=>{
       if(eventName==='rouletteSpin')playRouletteSpin(payload);
-      else if(eventName==='randomEventResolved'){if(payload.square&&game.board[payload.square.r][payload.square.c]){const removed=game.board[payload.square.r][payload.square.c];game.board[payload.square.r][payload.square.c]=null;captured[removed.color==='w'?'b':'w'].push(removed);renderBoard();updateUI();}finishRandomEvent(payload);}
+      else if(eventName==='randomEventResolved'){const squares=payload.squares||(payload.square?[payload.square]:[]);animateEventSquares(squares,'event-vanish',1050).then(()=>{for(const sq of squares){const removed=game.board[sq.r]?.[sq.c];if(removed&&removed.type==='p'){game.board[sq.r][sq.c]=null;captured[removed.color==='w'?'b':'w'].push(removed);}}renderBoard();updateUI();finishRandomEvent(payload);});}
       else if(eventName==='sacrificeResolved')applySacrificeResult(payload);
       else if(eventName==='gravityTeleport')playGravityTeleport(payload);
       else if(eventName==='gravityResolved'){$('eventOutcome').textContent='GRAVITY COLLAPSED';$('eventMessage').textContent=payload.reason==='no-pieces'?'No living piece was available to move.':'No empty square was available for the teleport.';setTimeout(()=>closeGravityEvent(payload.id),2200);}
@@ -326,8 +358,8 @@
       else if(eventName==='tsunamiResolved'){$('eventOutcome').textContent='NO ELIGIBLE PIECES';$('eventMessage').textContent='The wave passed without taking a piece.';setTimeout(()=>closeLocalEvent(payload.id,'tsunami-mode'),1800);}
       else if(eventName==='tsunamiExile')finishTsunamiExile(payload);
     };
-    if(name==='rouletteChoose'){const choice=data.choice==='black'?'black':'red',result=Math.random()<.5?'red':'black';finish('rouletteSpin',{id:e.id,color:e.color,choice,result,won:choice===result});}
-    else if(name==='rouletteSelectPawn'||name==='roulettePenaltyPawn'){const list=name==='rouletteSelectPawn'?(data.square?[data.square]:[]):(data.pawns||[]);if(!list.length){finish('randomEventResolved',{id:e.id,color:e.color,square:null,reason:'no-pawns'});return;}const square=list[Math.floor(Math.random()*list.length)];finish('randomEventResolved',{id:e.id,color:e.color,square,reason:name==='rouletteSelectPawn'?'reward':'penalty'});}
+    if(name==='rouletteChoose'){const choice=data.choice==='black'?'black':'red',result=Math.random()<.5?'red':'black';e.wager=Math.max(0,Math.min(8,Math.floor(Number(data.wager)||0)));e.won=choice===result;finish('rouletteSpin',{id:e.id,color:e.color,choice,result,won:e.won,wager:e.wager});if(e.wager===0)finish('randomEventResolved',{id:e.id,color:e.color,squares:[],reason:'zero-wager'});}
+    else if(name==='rouletteResolvePawns'){const squares=data.squares||[];const targetColor=e.won?(e.color==='w'?'b':'w'):e.color;if(squares.length!==e.wager||squares.some(sq=>{const pawn=game.board[sq.r]?.[sq.c];return !pawn||pawn.type!=='p'||pawn.color!==targetColor;}))return;finish('randomEventResolved',{id:e.id,color:e.color,squares,reason:e.won?'reward':'penalty'});}
     else if(name==='sacrificeChoose'){const own=data.own,matching=(data.opponents||[]).filter(x=>x.type===data.pieceType);if(!matching.length)finish('sacrificeResolved',{id:e.id,color:e.color,ownSquare:null,opponentSquare:null,pieceType:data.pieceType});else{const target=matching[Math.floor(Math.random()*matching.length)];finish('sacrificeResolved',{id:e.id,color:e.color,ownSquare:own,opponentSquare:{r:target.r,c:target.c},pieceType:data.pieceType});}}
     else if(name==='gravityCandidates'){if(!data.pieces.length||!data.empty.length){finish('gravityResolved',{id:e.id,reason:!data.pieces.length?'no-pieces':'no-empty-squares'});return;}const piece=data.pieces[Math.floor(Math.random()*data.pieces.length)],to=data.empty[Math.floor(Math.random()*data.empty.length)];finish('gravityTeleport',{id:e.id,color:e.color,from:{r:piece.r,c:piece.c},to:{r:to.r,c:to.c},pieceType:piece.type});}
     else if(name==='tsunamiCandidates'){if(!data.pieces.length){finish('tsunamiResolved',{id:e.id});return;}const weights=[['p',50],['n',15],['b',15],['r',15],['q',5]],available=weights.filter(([t])=>data.pieces.some(x=>x.type===t)),total=available.reduce((a,x)=>a+x[1],0),roll=Math.random()*total;let acc=0,type=available[0][0];for(const [t,w] of available){acc+=w;if(roll<acc){type=t;break;}}const pool=data.pieces.filter(x=>x.type===type),piece=pool[Math.floor(Math.random()*pool.length)];e.phase='strike';e.square={r:piece.r,c:piece.c};e.pieceType=piece.type;finish('tsunamiStrike',{id:e.id,color:e.color,square:e.square,pieceType:e.pieceType});}
@@ -349,9 +381,14 @@
     updateUI();
   }
   function applySacrificeResult(data){
-    if(data.ownSquare&&data.opponentSquare){const a=game.board[data.ownSquare.r][data.ownSquare.c],b=game.board[data.opponentSquare.r][data.opponentSquare.c];if(a&&b){game.board[data.ownSquare.r][data.ownSquare.c]=null;game.board[data.opponentSquare.r][data.opponentSquare.c]=null;captured[data.color].push(a);captured[data.color==='w'?'b':'w'].push(b);renderBoard();updateUI();$('eventOutcome').textContent='EQUAL SACRIFICE COMPLETE';$('eventMessage').textContent=`${names[data.color]} sacrificed a ${PIECE_NAME[data.pieceType]}; a random opposing ${PIECE_NAME[data.pieceType]} was also removed.`;}}
-    else {$('eventOutcome').textContent='NO MATCHING PIECE';$('eventMessage').textContent='The opponent has no living piece of the same type, so no sacrifice was made.';}
-    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('sacrifice-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();},3200);
+    if(data.ownSquare&&data.opponentSquare){
+      $('eventOutcome').textContent='THE ALTAR CLAIMS BOTH';$('eventMessage').textContent='The chosen piece and its equal are being consumed…';
+      animateEventSquares([data.ownSquare,data.opponentSquare],'event-vanish',1150).then(()=>{
+        const a=game.board[data.ownSquare.r][data.ownSquare.c],b=game.board[data.opponentSquare.r][data.opponentSquare.c];
+        if(a&&b){game.board[data.ownSquare.r][data.ownSquare.c]=null;game.board[data.opponentSquare.r][data.opponentSquare.c]=null;captured[data.color].push(a);captured[data.color==='w'?'b':'w'].push(b);renderBoard();updateUI();$('eventOutcome').textContent='EQUAL SACRIFICE COMPLETE';$('eventMessage').textContent=`${names[data.color]} sacrificed a ${PIECE_NAME[data.pieceType]}; an opposing ${PIECE_NAME[data.pieceType]} vanished with it.`;}
+      });
+    } else {$('eventOutcome').textContent='NO MATCHING PIECE';$('eventMessage').textContent='The opponent has no living piece of the same type, so no sacrifice was made.';}
+    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('sacrifice-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();},3600);
   }
   function beginGravityEvent(data){
     eventPaused=true;activeRandomEvent={id:data.id,color:data.color,type:'gravity',phase:'incoming'};
@@ -363,9 +400,14 @@
     updateUI();
   }
   function playGravityTeleport(data){
-    activeRandomEvent.phase='teleporting';$('eventOutcome').textContent='GRAVITY HAS RELEASED';$('eventMessage').textContent=`A ${PIECE_NAME[data.pieceType]} is being ripped from its position and dragged through the air…`;
+    activeRandomEvent.phase='teleporting';$('eventOutcome').textContent='GRAVITY HAS RELEASED';$('eventMessage').textContent=`The ${PIECE_NAME[data.pieceType]} is lifting from ${String.fromCharCode(97+data.from.c)}${8-data.from.r} and tearing across the board…`;
     const card=document.querySelector('.event-card');card.classList.remove('gravity-surge');void card.offsetWidth;card.classList.add('gravity-surge');
-    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;const piece=game.board[data.from.r][data.from.c];if(piece&&!game.board[data.to.r][data.to.c]){game.board[data.from.r][data.from.c]=null;game.board[data.to.r][data.to.c]=piece;renderBoard();updateUI();$('eventOutcome').textContent='PIECE RELOCATED';$('eventMessage').textContent=`The ${PIECE_NAME[data.pieceType]} has reappeared at ${String.fromCharCode(97+data.to.c)}${8-data.to.r}.`; }else{$('eventOutcome').textContent='GRAVITY DISTORTION';$('eventMessage').textContent='The piece could not be relocated because the board changed.';}setTimeout(()=>closeGravityEvent(data.id),2300);},2600);
+    animateEventSquares([data.from],'event-vanish',1150).then(()=>{
+      if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;const piece=game.board[data.from.r][data.from.c];
+      if(piece&&!game.board[data.to.r][data.to.c]){game.board[data.from.r][data.from.c]=null;game.board[data.to.r][data.to.c]=piece;renderBoard();updateUI();showEventArrival(data.to);$('eventOutcome').textContent='PIECE REAPPEARED';$('eventMessage').textContent=`The ${PIECE_NAME[data.pieceType]} has reappeared at ${String.fromCharCode(97+data.to.c)}${8-data.to.r}.`;}
+      else{$('eventOutcome').textContent='GRAVITY DISTORTION';$('eventMessage').textContent='The piece could not be relocated because the board changed.';}
+      setTimeout(()=>closeGravityEvent(data.id),2300);
+    });
   }
   function closeGravityEvent(id){if(!activeRandomEvent||activeRandomEvent.id!==id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('gravity-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();}
   function beginTsunamiEvent(data){
@@ -380,7 +422,7 @@
   function playTsunamiStrike(data){
     activeRandomEvent.phase='impact';$('eventMessage').textContent='THE WAVE HAS REACHED THE BOARD!';$('eventOutcome').textContent='A piece is being swept away…';
     const card=document.querySelector('.event-card');card.classList.remove('tsunami-impact');void card.offsetWidth;card.classList.add('tsunami-impact');
-    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;const piece=game.board[data.square.r][data.square.c];if(piece){tsunamiExiles.set(data.id,{piece:JSON.parse(JSON.stringify(piece)),square:data.square,color:data.color});game.board[data.square.r][data.square.c]=null;renderBoard();updateUI();}if(data.color===myColor)emitEvent('tsunamiRemoved',{id:data.id});},2600);
+    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;animateEventSquares([data.square],'event-vanish',1150).then(()=>{const piece=game.board[data.square.r][data.square.c];if(piece){tsunamiExiles.set(data.id,{piece:JSON.parse(JSON.stringify(piece)),square:data.square,color:data.color});game.board[data.square.r][data.square.c]=null;renderBoard();updateUI();}if(data.color===myColor)emitEvent('tsunamiRemoved',{id:data.id});});},1900);
   }
   function finishTsunamiExile(data){
     if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;
@@ -388,29 +430,70 @@
     $('eventMessage').textContent=`${names[data.color]}'s ${PIECE_NAME[data.pieceType]} is temporarily removed. It returns after ${data.returnAfterOwnMoves} moves by ${names[data.color]}.`;
     setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('tsunami-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();},2300);
   }
-  function returnTsunamiPiece(data){
-    const saved=tsunamiExiles.get(data.id);if(!saved)return;let {r,c}=data.square;
-    if(game.board[r][c]){let best=null,dist=999;for(let y=0;y<8;y++)for(let x=0;x<8;x++)if(!game.board[y][x]){const d=Math.abs(y-r)+Math.abs(x-c);if(d<dist){dist=d;best={r:y,c:x};}}if(best){r=best.r;c=best.c;}else{showToast('A swept piece could not return: the board is full.');tsunamiExiles.delete(data.id);return;}}
-    game.board[r][c]=saved.piece;tsunamiExiles.delete(data.id);renderBoard();updateUI();showToast(`${names[data.color]}'s ${PIECE_NAME[saved.piece.type]} has returned after three moves!`);
+  // Restore to the original square. If occupied, nudge that piece into a free
+  // square inside the surrounding 2x2 block; only expand to the nearest free
+  // board square when the entire local block is full.
+  async function restoreTsunamiPiece(saved, square, id){
+    const r=square.r,c=square.c,occupant=game.board[r][c];let displacedTo=null;
+    if(occupant){
+      const top=Math.max(0,Math.min(6,r-1)),left=Math.max(0,Math.min(6,c-1));
+      const nearby=[];
+      for(let y=top;y<top+2;y++)for(let x=left;x<left+2;x++)if(!(y===r&&x===c)&&!game.board[y][x])nearby.push({r:y,c:x});
+      nearby.sort((a,b)=>(Math.abs(a.r-r)+Math.abs(a.c-c))-(Math.abs(b.r-r)+Math.abs(b.c-c)));
+      displacedTo=nearby[0]||null;
+      if(!displacedTo){let best=null,dist=Infinity;for(let y=0;y<8;y++)for(let x=0;x<8;x++)if(!game.board[y][x]){const d=Math.abs(y-r)+Math.abs(x-c);if(d<dist){dist=d;best={r:y,c:x};}}displacedTo=best;}
+      if(!displacedTo){showToast('The board is full. The returning piece remains in reserve.');return false;}
+      await animateEventSquares([{r,c}],'event-pulse',650);
+      game.board[displacedTo.r][displacedTo.c]=occupant;
+      game.board[r][c]=null;
+      renderBoard();showEventArrival(displacedTo);
+    }
+    game.board[r][c]=saved.piece;renderBoard();updateUI();showEventArrival({r,c});
+    if(occupant&&displacedTo&&(Math.abs(displacedTo.r-r)>1||Math.abs(displacedTo.c-c)>1))showToast('The nearby 2×2 area was full, so the occupying piece moved to the nearest available square.');
+    return true;
+  }
+  async function returnTsunamiPiece(data){
+    const saved=tsunamiExiles.get(data.id);if(!saved)return;
+    const restored=await restoreTsunamiPiece(saved,data.square,data.id);if(!restored)return;
+    tsunamiExiles.delete(data.id);showToast(`${names[data.color]}'s ${PIECE_NAME[saved.piece.type]} has returned after three moves!`);
   }
   function beginRouletteEvent(data){
-    eventPaused=true;activeRandomEvent={id:data.id,color:data.color,phase:'choice'};
+    eventPaused=true;activeRandomEvent={id:data.id,color:data.color,phase:'stake',wager:0};
     const root=$('eventCinema');root.classList.remove('hidden','tsunami-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');$('eventTitle').textContent='ROULETTE · RED OR BLACK';
-    $('eventMessage').textContent=(data.color===myColor?'Your clock has lost 30 seconds. Choose a colour.':`${names[data.color]} lost 30 seconds and must choose. You are watching.`);
-    $('eventOutcome').textContent='The wheel is ready…';$('eventControls').innerHTML='';$('rouletteWheel').classList.remove('spinning');$('rouletteBall').classList.remove('spinning');
-    if(data.color===myColor){for(const choice of ['red','black']){const b=document.createElement('button');b.textContent=choice.toUpperCase();b.className=choice==='black'?'black-choice':'';b.onclick=()=>{if(!activeRandomEvent||activeRandomEvent.phase!=='choice')return;activeRandomEvent.phase='spinning';$('eventControls').innerHTML='';$('eventMessage').textContent='Your prediction is locked. Watch the roulette…';emitEvent('rouletteChoose',{id:data.id,choice});};$('eventControls').append(b);}}
+    const ownPawns=game.board.flat().filter(p=>p&&p.color===data.color&&p.type==='p').length;
+    $('eventMessage').textContent=data.color===myColor?`Choose how many of your ${ownPawns} pawns to gamble. You choose only the number, not the pawns.`:`${names[data.color]} is choosing how many pawns to gamble. You will choose the pawns if they lose.`;
+    $('eventOutcome').textContent='Choose your stake';$('eventControls').innerHTML='';$('rouletteWheel').classList.remove('spinning');$('rouletteBall').classList.remove('spinning');
+    if(data.color===myColor){
+      const label=document.createElement('label');label.textContent='Pawns to gamble: ';label.style.color='#f4d17b';
+      const select=document.createElement('select');select.id='rouletteWager';select.style.cssText='padding:12px;border-radius:9px;background:#171717;color:white;border:1px solid #b58b42;font-weight:800';
+      for(let n=0;n<=ownPawns;n++){const opt=document.createElement('option');opt.value=n;opt.textContent=String(n);select.append(opt);}label.append(select);$('eventControls').append(label);
+      for(const choice of ['red','black']){const b=document.createElement('button');b.textContent=choice.toUpperCase();b.className=choice==='black'?'black-choice':'';b.onclick=()=>{if(!activeRandomEvent||activeRandomEvent.phase!=='stake')return;const wager=Number(select.value);activeRandomEvent.phase='spinning';activeRandomEvent.wager=wager;$('eventControls').innerHTML='';$('eventMessage').textContent=`You gambled ${wager} pawn${wager===1?'':'s'}. Your prediction is locked…`;emitEvent('rouletteChoose',{id:data.id,choice,wager});};$('eventControls').append(b);}
+    }
     updateUI();
   }
   function playRouletteSpin(data){
-    activeRandomEvent.phase=data.won?'select':'penalty';$('eventMessage').textContent=`${names[data.color]} chose ${data.choice.toUpperCase()}. The ball is spinning…`;
+    activeRandomEvent.phase=data.wager===0?'waiting':(data.won?'winner-select':'loser-select');activeRandomEvent.wager=data.wager;$('eventMessage').textContent=`${names[data.color]} gambled ${data.wager} pawn${data.wager===1?'':'s'} and chose ${data.choice.toUpperCase()}. The ball is spinning…`;
     $('eventOutcome').textContent='';$('rouletteWheel').classList.remove('spinning');$('rouletteBall').classList.remove('spinning');void $('rouletteWheel').offsetWidth;$('rouletteWheel').classList.add('spinning');$('rouletteBall').classList.add('spinning');
     setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventOutcome').textContent=`BALL LANDED ON ${data.result.toUpperCase()} · ${data.won?'CORRECT!':'WRONG!'}`;
-      if(!data.won){$('eventMessage').textContent=data.color===myColor?'Wrong prediction. One of your pawns will be sacrificed.':'Wrong prediction. A pawn belonging to '+names[data.color]+' will be removed.';if(data.color===myColor){const pawns=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color===data.color&&p.type==='p')pawns.push({r,c});}emitEvent('roulettePenaltyPawn',{id:data.id,pawns});}}
-      else {$('eventMessage').textContent=data.color===myColor?'Correct prediction! Choose an opponent pawn to eliminate.':names[data.color]+' won. They are choosing one of your pawns.';if(data.color===myColor){const pawns=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color!==data.color&&p.type==='p')pawns.push({r,c});}if(!pawns.length){emitEvent('rouletteSelectPawn',{id:data.id,square:null});return;}$('eventControls').innerHTML='';pawns.forEach(sq=>{const b=document.createElement('button');b.className='black-choice';b.textContent=`${String.fromCharCode(97+sq.c)}${8-sq.r}`;b.onclick=()=>{activeRandomEvent.phase='waiting';$('eventControls').innerHTML='';$('eventMessage').textContent='Pawn selected. Waiting for the board update…';emitEvent('rouletteSelectPawn',{id:data.id,square:sq});};$('eventControls').append(b);});}}
+      if(data.wager===0){$('eventMessage').textContent='Zero pawns were gambled. No pawns will be eliminated.';return;}
+      const chooserColor=data.won?data.color:(data.color==='w'?'b':'w');const targetColor=data.won?(data.color==='w'?'b':'w'):data.color;
+      const chooserIsMe=mode==='local'||myColor===chooserColor;
+      $('eventMessage').textContent=data.won?`${names[data.color]} won! Choose ${data.wager} opponent pawn${data.wager===1?'':'s'} to eliminate.`:`${names[data.color]} lost! ${names[chooserColor]} chooses ${data.wager} pawn${data.wager===1?'':'s'} to eliminate.`;
+      if(chooserIsMe){showRoulettePawnChoices(data,targetColor,'Choose exactly '+data.wager+' pawn'+(data.wager===1?'':'s')+' to eliminate.');}
+      else {$('eventControls').innerHTML='';activeRandomEvent.phase='waiting';$('eventMessage').textContent=`Waiting for ${names[chooserColor]} to choose ${data.wager} pawns…`;}
     },3300);
   }
+  function showRoulettePawnChoices(data,pawnColor,prompt){
+    const pawns=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color===pawnColor&&p.type==='p')pawns.push({r,c});}
+    $('eventControls').innerHTML='';if(pawns.length<data.wager){activeRandomEvent.phase='waiting';$('eventMessage').textContent=`Only ${pawns.length} eligible pawns remain; event stake was ${data.wager}.`;emitEvent('rouletteResolvePawns',{id:data.id,squares:[]});return;}
+    activeRandomEvent.phase='select-pawns';const selected=new Map();$('eventMessage').textContent=prompt;
+    const count=document.createElement('div');count.style.cssText='width:100%;color:#f4d17b;font-weight:800';count.textContent=`Selected 0 / ${data.wager}`;$('eventControls').append(count);
+    const grid=document.createElement('div');grid.style.cssText='display:flex;gap:8px;justify-content:center;flex-wrap:wrap;width:100%';$('eventControls').append(grid);
+    pawns.forEach(sq=>{const b=document.createElement('button');b.className='black-choice';b.textContent=`${String.fromCharCode(97+sq.c)}${8-sq.r}`;b.onclick=()=>{if(!activeRandomEvent||activeRandomEvent.phase!=='select-pawns')return;const k=sq.r+','+sq.c;if(selected.has(k)){selected.delete(k);b.classList.remove('selected-pawn');}else if(selected.size<data.wager){selected.set(k,sq);b.classList.add('selected-pawn');}count.textContent=`Selected ${selected.size} / ${data.wager}`;confirm.disabled=selected.size!==data.wager;};grid.append(b);});
+    const confirm=document.createElement('button');confirm.textContent='CONFIRM PAWNS';confirm.disabled=true;confirm.className='primary';confirm.onclick=()=>{if(!activeRandomEvent||selected.size!==data.wager)return;activeRandomEvent.phase='waiting';$('eventControls').innerHTML='';$('eventMessage').textContent='Pawn selection locked. Updating both boards…';emitEvent('rouletteResolvePawns',{id:data.id,squares:[...selected.values()]});};$('eventControls').append(confirm);
+  }
   function finishRandomEvent(data){
-    if(data.reason==='reward')$('eventOutcome').textContent='OPPONENT PAWN ELIMINATED';else if(data.reason==='penalty')$('eventOutcome').textContent='YOUR PAWN WAS LOST';else $('eventOutcome').textContent='No eligible pawns remained.';
+    if(data.reason==='reward')$('eventOutcome').textContent='OPPONENT PAWNS ELIMINATED';else if(data.reason==='penalty')$('eventOutcome').textContent='PAWNS ELIMINATED';else if(data.reason==='zero-wager')$('eventOutcome').textContent='NO PAWNS WAGERED';else $('eventOutcome').textContent='No eligible pawns remained.';
     $('eventMessage').textContent='Event complete. Both boards are synchronized.';
     setTimeout(()=>{$('eventCinema').classList.add('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();},1700);
   }
@@ -452,6 +535,7 @@
   $('rulesBtn').addEventListener('click',showRules);
   $('gameRulesBtn').addEventListener('click',showRules);
   $('flipBoardBtn').addEventListener('click',()=>{manualBoardFlip=!manualBoardFlip;ui.boardWrap.classList.toggle('rotated',boardIsRotated());$('flipBoardBtn').setAttribute('aria-pressed',String(manualBoardFlip));showToast(boardIsRotated()?'Board rotated.':'Board returned to your side.');});
+  $('appearanceBtn').addEventListener('click',openAppearance);
   function showRules(){showModal(`<div class="modal-kicker">HOW TO PLAY</div><h2 class="modal-title">Classic chess. Evolving pieces.</h2><p class="modal-copy">All standard chess movement and win conditions apply, with one new rule: a capturing piece inherits every movement ability its captured target has accumulated.</p><ul class="modal-list"><li>Abilities stack permanently for the rest of the game.</li><li>A pawn that reaches the last rank can promote and keeps all inherited abilities.</li><li>Inherited Pawn ability lets any piece use pawn-style forward movement and diagonal captures.</li><li>Inherited King ability grants one-square movement; only the actual King is the royal piece.</li><li>Check, checkmate, stalemate, castling and en passant remain active.</li></ul><button id="rulesClose" class="btn btn-primary modal-primary">Got it</button>`);$('rulesClose').onclick=closeModal;}
   ui.resign.addEventListener('click',()=>{
     if(gameOver)return;
