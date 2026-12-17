@@ -201,21 +201,6 @@
       $('opponentStatus').textContent='Connected';
     });
   }
-  function arrangePlayerClocks() {
-    const column=ui.board?.parentElement;
-    const boardWrap=ui.boardWrap;
-    const opponentBar=$('opponentBar'), yourBar=$('yourBar');
-    if(!column||!boardWrap||!opponentBar||!yourBar)return;
-    // Online players always see their own clock above the board and the opponent below.
-    // Local games keep the traditional Black-top / White-bottom arrangement.
-    const ownBarFirst = mode==='online' && myColor==='w';
-    const topBar = mode==='online' ? (ownBarFirst?yourBar:opponentBar) : opponentBar;
-    const bottomBar = mode==='online' ? (ownBarFirst?opponentBar:yourBar) : yourBar;
-    column.insertBefore(topBar,boardWrap);
-    if(boardWrap.nextElementSibling!==bottomBar) column.insertBefore(bottomBar,boardWrap.nextElementSibling);
-    topBar.style.marginTop='0'; topBar.style.marginBottom='11px';
-    bottomBar.style.marginTop='11px'; bottomBar.style.marginBottom='0';
-  }
   function startGame(nextMode='local',color='w',code=null,s={minutes:0,increment:0}) {
     mode=nextMode;myColor=color;roomCode=code;settings={minutes:Number(s.minutes)||0,increment:Number(s.increment)||0};
     game=E.initialState();selected=null;history=[];positionSnapshots=[];captured={w:[],b:[]};busy=false;gameOver=false;drawOffered=false;
@@ -225,7 +210,6 @@
     ui.yourName.textContent=mode==='online'?`${names[myColor]} · You`:'White';
     ui.opponentName.textContent=mode==='online'?`${names[myColor==='w'?'b':'w']} · Opponent`:'Black';
     ui.opponentStatus.textContent=mode==='online'?(roomReady?'Connected':'Waiting'):'Ready to play';
-    arrangePlayerClocks();
     ui.yourStatus.textContent=mode==='online'?'Online':'Local game';
     positionSnapshots.push(makePositionSnapshot());manualBoardFlip=false;ui.boardWrap.classList.toggle('rotated',boardIsRotated());
     ui.resign.disabled=false;ui.draw.disabled=false;ui.newGame.classList.toggle('hidden',mode!=='local');
