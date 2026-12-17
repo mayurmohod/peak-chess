@@ -46,7 +46,6 @@
   const localEventProgress={w:0,b:0};
   let localEventSequence=0, localEventSavedColor='w';
   let timeReversalLocalChoices=[], timeReversalLocalScores={w:0,b:0}, timeReversalCursor=0, timeReversalPreviewActive=false;
-  let unoReverseMovesLeft=0;
   const names = {w:'White',b:'Black'};
 
   function escapeHtml(value) {
@@ -138,7 +137,7 @@
       });
       socket.on('opponentMove',data=>{
         if(mode!=='online'||gameOver)return;
-        const move=E.legalMoves(game,unoReverseMovesLeft>0?(game.turn==='w'?'b':'w'):game.turn).find(m=>m.from.r===data.move.from.r&&m.from.c===data.move.from.c&&m.to.r===data.move.to.r&&m.to.c===data.move.to.c);
+        const move=E.legalMoves(game).find(m=>m.from.r===data.move.from.r&&m.from.c===data.move.from.c&&m.to.r===data.move.to.r&&m.to.c===data.move.to.c);
         if(!move){showToast('Received an invalid move.');return;}
         commitMove(move,data.move.promotion||null,true);
       });
@@ -158,9 +157,7 @@
         $('declineDraw').onclick=()=>{socket.emit('drawResponse',{accept:false});closeModal();showToast('Draw declined.');};
       });
       socket.on('drawResponse',data=>{if(data.accept){endGame('Draw agreed.');showToast('Your opponent accepted the draw.');}else showToast('Your opponent declined the draw.');});
-      socket.on('randomEventStart',data=>{if(mode!=='online'||!game)return;if(data.type==='uno-reverse')beginUnoReverseEvent(data);else if(data.type==='time-reversal')beginTimeReversalEvent(data);else if(data.type==='tsunami')beginTsunamiEvent(data);else if(data.type==='sacrifice')beginSacrificeEvent(data);else if(data.type==='gravity')beginGravityEvent(data);else beginRouletteEvent(data);});
-      
-      socket.on('clockSync',data=>{if(mode!=='online'||!data)return;clock.w=Math.max(0,Number(data.w)||0);clock.b=Math.max(0,Number(data.b)||0);clock.last=Date.now();updateUI();});
+      socket.on('randomEventStart',data=>{if(mode!=='online'||!game)return;if(data.type==='time-reversal')beginTimeReversalEvent(data);else if(data.type==='tsunami')beginTsunamiEvent(data);else if(data.type==='sacrifice')beginSacrificeEvent(data);else if(data.type==='gravity')beginGravityEvent(data);else beginRouletteEvent(data);});
       socket.on('timeReversalRound',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;showTimeReversalRound(data);});
       socket.on('timeReversalResult',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;showTimeReversalResult(data);});
       socket.on('timeReversalReady',data=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;openTimeReversalPicker(data);});
@@ -204,7 +201,7 @@
   function startGame(nextMode='local',color='w',code=null,s={minutes:0,increment:0}) {
     mode=nextMode;myColor=color;roomCode=code;settings={minutes:Number(s.minutes)||0,increment:Number(s.increment)||0};
     game=E.initialState();selected=null;history=[];positionSnapshots=[];captured={w:[],b:[]};busy=false;gameOver=false;drawOffered=false;
-    const initial=settings.minutes*60;clock={w:initial,b:initial,last:Date.now()};eventPaused=false;activeRandomEvent=null;unoReverseMovesLeft=0;localEventProgress.w=0;localEventProgress.b=0;localEventSequence=0;localEventSavedColor=color;tsunamiLocalExile=null;tsunamiExiles.clear();$('eventCinema').classList.add('hidden');
+    const initial=settings.minutes*60;clock={w:initial,b:initial,last:Date.now()};eventPaused=false;activeRandomEvent=null;localEventProgress.w=0;localEventProgress.b=0;localEventSequence=0;localEventSavedColor=color;tsunamiLocalExile=null;tsunamiExiles.clear();$('eventCinema').classList.add('hidden');
     ui.menu.classList.add('hidden');ui.game.classList.remove('hidden');
     ui.roomIndicator.textContent=mode==='online'?`ROOM ${roomCode}`:'LOCAL MATCH';
     ui.yourName.textContent=mode==='online'?`${names[myColor]} · You`:'White';
@@ -255,8 +252,7 @@
   }
   function renderBoard() {
     if(!game)return;
-    const controlledColor=unoReverseMovesLeft>0?(game.turn==='w'?'b':'w'):game.turn;
-    const moves=E.legalMoves(game,controlledColor);
+    const moves=E.legalMoves(game);
     const possible=selected?moves.filter(m=>m.from.r===selected.r&&m.from.c===selected.c):[];
     const check=E.isInCheck(game,game.turn);
     const kingSquare=(()=>{for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color===game.turn&&p.type==='k')return {r,c};}return null;})();
@@ -276,20 +272,19 @@
     if(!currentPlayerCanMove()) {if(mode==='online'&&game.turn!==myColor)showToast('Wait for your opponent.');return;}
     const p=game.board[r][c];
     if(selected) {
-      const controlledColor=unoReverseMovesLeft>0?(game.turn==='w'?'b':'w'):game.turn;
-      const candidates=E.legalMoves(game,controlledColor).filter(m=>m.from.r===selected.r&&m.from.c===selected.c&&m.to.r===r&&m.to.c===c);
+      const candidates=E.legalMoves(game).filter(m=>m.from.r===selected.r&&m.from.c===selected.c&&m.to.r===r&&m.to.c===c);
       if(candidates.length) {
         const moving=game.board[selected.r][selected.c];
         if(moving.type==='p'&&(r===0||r===7)) {showPromotion(candidates[0]);return;}
         executeMove(candidates[0]);return;
       }
     }
-    if(p&&p.color===(unoReverseMovesLeft>0?(game.turn==='w'?'b':'w'):game.turn)) {selected={r,c};renderBoard();renderInspector(p);ui.turnSubtitle.textContent=`${names[p.color]} ${PIECE_NAME[p.type]} selected. Highlighted squares are legal moves.`;}
+    if(p&&p.color===game.turn) {selected={r,c};renderBoard();renderInspector(p);ui.turnSubtitle.textContent=`${names[p.color]} ${PIECE_NAME[p.type]} selected. Highlighted squares are legal moves.`;}
     else {selected=null;renderBoard();renderInspector(null);}
   }
   function showPromotion(move) {
     const options=['q','r','b','n'];
-    showModal(`<div class="modal-kicker">PAWN PROMOTION</div><h2 class="modal-title">Choose a new form</h2><p class="modal-copy">Your piece keeps every ability it has already inherited, and gains the selected ability.</p><div class="promotion-options">${options.map(t=>`<button class="promotion-choice" data-promotion="${t}">${GLYPH[game.board[move.from.r][move.from.c].color][t]}<small>${PIECE_NAME[t]}</small></button>`).join('')}</div>`,false);
+    showModal(`<div class="modal-kicker">PAWN PROMOTION</div><h2 class="modal-title">Choose a new form</h2><p class="modal-copy">Your piece keeps every ability it has already inherited, and gains the selected ability.</p><div class="promotion-options">${options.map(t=>`<button class="promotion-choice" data-promotion="${t}">${GLYPH[game.turn][t]}<small>${PIECE_NAME[t]}</small></button>`).join('')}</div>`,false);
     ui.modalContent.querySelectorAll('[data-promotion]').forEach(b=>b.addEventListener('click',()=>{closeModal();executeMove(move,b.dataset.promotion);}));
   }
   function executeMove(move,promotion=null) {
@@ -324,26 +319,22 @@
   async function commitMove(move,promotion=null,remote=false) {
     if(busy||gameOver)return;busy=true;
     const before=game,player=before.turn;
-    const unoMove=unoReverseMovesLeft>0;
     const hadCapture=!!before.board[move.to.r][move.to.c]||move.special==='en-passant';
     if(hadCapture) await animateCapture(move.from,move.to,move);
     const result=E.applyMove(game,move,promotion);
     if(!result){busy=false;return;}
     game=result.state;
-    if(unoMove) game.turn=player==='w'?'b':'w';
     if(mode==='local'&&tsunamiLocalExile&&tsunamiLocalExile.color===player){tsunamiLocalExile.ownMoves++;if(tsunamiLocalExile.ownMoves>=3){const saved=tsunamiExiles.get(tsunamiLocalExile.id);if(saved){await restoreTsunamiPiece(saved,saved.square,saved.id);showToast(`${names[saved.color]}'s ${PIECE_NAME[saved.piece.type]} has returned after three moves!`);tsunamiExiles.delete(tsunamiLocalExile.id);}tsunamiLocalExile=null;}}
-    if(result.captured)captured[unoMove?(player==='w'?'b':'w'):player].push(result.captured);
-    if(settings.minutes>0&&mode!=='online')clock[player]+=settings.increment;
+    if(result.captured)captured[player].push(result.captured);
+    if(settings.minutes>0)clock[player]+=settings.increment;
     clock.last=Date.now();history.push({color:player,move,promotion,captured:result.captured,gained:result.gained,fen:E.fenLike(game)});positionSnapshots.push(makePositionSnapshot());
     selected=null;busy=false;
-    if(unoMove){unoReverseMovesLeft=Math.max(0,unoReverseMovesLeft-1);if(!unoReverseMovesLeft)showToast('Uno Reverse ended. Normal piece control restored.');}
     if(result.captured) {
       const gained=result.gained.length?result.gained.map(a=>PIECE_NAME[a]).join(' + '):'no new movement type';
       showToast(`${PIECE_NAME[result.mover.type]} captured ${PIECE_NAME[result.captured.type]} · gained ${gained}`);
     }
     renderBoard();updateUI();
     if(mode==='online'&&!remote && socket) { /* relay already accepted */ }
-    if(unoReverseMovesLeft>0)return;
     const st=E.status(game);
     if(st.over) {
       gameOver=true;stopClock();updateUI();
@@ -400,8 +391,8 @@
   let tsunamiLocalExile=null;
   function closeLocalEvent(id,modeClass){if(!activeRandomEvent||activeRandomEvent.id!==id)return;$('eventCinema').classList.add('hidden');if(modeClass)$('eventCinema').classList.remove(modeClass);$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();revealQueuedBoardEffects();}
   function beginLocalRandomEvent(){
-    const color=game.turn;localEventSavedColor=myColor;myColor=color;const roll=Math.random(),type=roll<1/6?'roulette':roll<2/6?'tsunami':roll<3/6?'sacrifice':roll<4/6?'gravity':roll<5/6?'time-reversal':'uno-reverse';const data={id:++localEventSequence,color,type};
-    if(type==='roulette')beginRouletteEvent(data);else if(type==='tsunami')beginTsunamiEvent(data);else if(type==='sacrifice')beginSacrificeEvent(data);else if(type==='gravity')beginGravityEvent(data);else if(type==='uno-reverse')beginUnoReverseEvent(data);else beginTimeReversalEvent(data);
+    const color=game.turn;localEventSavedColor=myColor;myColor=color;const roll=Math.random(),type=roll<.2?'roulette':roll<.4?'tsunami':roll<.6?'sacrifice':roll<.8?'gravity':'time-reversal';const data={id:++localEventSequence,color,type};
+    if(type==='roulette')beginRouletteEvent(data);else if(type==='tsunami')beginTsunamiEvent(data);else if(type==='sacrifice')beginSacrificeEvent(data);else if(type==='gravity')beginGravityEvent(data);else beginTimeReversalEvent(data);
   }
 
   function makePositionSnapshot(){return {game:E.cloneState(game),captured:{w:captured.w.map(p=>({...p,abilities:[...p.abilities]})),b:captured.b.map(p=>({...p,abilities:[...p.abilities]}))},historyLength:history.length};}
@@ -420,15 +411,6 @@
   function renderLocalRpsChoice(id,color,round){
     const label=names[color];$('eventControls').innerHTML=`<div class="event-outcome">${label}: choose privately</div>`;['rock','paper','scissors'].forEach(choice=>{const b=document.createElement('button');b.className='black-choice';b.textContent=({rock:'✊ ROCK',paper:'✋ PAPER',scissors:'✌️ SCISSORS'})[choice];b.onclick=()=>{timeReversalLocalChoices[color]=choice;$('eventControls').innerHTML='';if(color==='w'){$('eventOutcome').textContent='WHITE LOCKED';$('eventMessage').textContent='Pass the device to Black. White’s choice is hidden.';setTimeout(()=>renderLocalRpsChoice(id,'b',round),800);}else{const w=timeReversalLocalChoices.w,bv=timeReversalLocalChoices.b;let winner='draw';if(w!==bv)winner=({rock:'scissors',paper:'rock',scissors:'paper'})[w]===bv?'w':'b';if(winner!=='draw')timeReversalLocalScores[winner]++;const finished=timeReversalLocalScores.w===2||timeReversalLocalScores.b===2||round===2;showTimeReversalResult({id,round,winner,scores:{...timeReversalLocalScores},choices:{w,b:bv},finished,eventWinner:timeReversalLocalScores.w===timeReversalLocalScores.b?null:(timeReversalLocalScores.w>timeReversalLocalScores.b?'w':'b'),color:activeRandomEvent.color});}};$('eventControls').append(b);});
   }
-  function beginUnoReverseEvent(data){
-    eventPaused=true;activeRandomEvent={id:data.id,color:data.color,type:'uno-reverse',phase:'announcement'};
-    $('eventCinema').classList.remove('hidden','tsunami-mode','sacrifice-mode','gravity-mode');
-    $('rouletteWheel').classList.add('hidden');$('rouletteBall').classList.add('hidden');
-    $('eventTitle').textContent='UNO REVERSE';$('eventOutcome').textContent='CONTROL SWITCHED';
-    $('eventMessage').textContent='For the next 3 moves, each player controls the opponent’s pieces. Choose and move the other side’s army!';
-    $('eventControls').innerHTML='<div class="event-outcome">3 moves of reversed control</div>';
-    setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;unoReverseMovesLeft=3;$('eventCinema').classList.add('hidden');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;clock.last=Date.now();renderBoard();updateUI();showToast('UNO REVERSE: move the opponent’s pieces for 3 moves.');},2600);
-  }
   function openTimeReversalPicker(data){
     if(!positionSnapshots.length)positionSnapshots.push(makePositionSnapshot());timeReversalCursor=positionSnapshots.length-1;activeRandomEvent.phase='rewind';timeReversalPreviewActive=true;
     $('eventTitle').textContent='CHOOSE YOUR TIMELINE';$('eventOutcome').textContent='REWIND THE MATCH';$('eventMessage').textContent='Press Reverse to step back one position at a time. Confirm with ✓ when ready.';drawTimeReversalPreview(data.id);
@@ -439,7 +421,7 @@
     // The rewind picker is a live visual preview, not just a move-number list.
     game=E.cloneState(snap.game);captured={w:snap.captured.w.map(p=>({...p,abilities:[...p.abilities]})),b:snap.captured.b.map(p=>({...p,abilities:[...p.abilities]}))};selected=null;renderBoard();updateUI();
     $('eventControls').innerHTML='';const info=document.createElement('div');info.textContent=`POSITION ${timeReversalCursor===0?'START':timeReversalCursor+' · '+(timeReversalCursor%2?'White':'Black')+' move'} / ${positionSnapshots.length-1}`;info.style.cssText='width:100%;font-weight:800;text-align:center;color:#f2d38b';$('eventControls').append(info);
-    const preview=document.createElement('div');preview.className='time-reversal-preview';preview.style.cssText='display:grid;grid-template-columns:repeat(8,minmax(22px,1fr));width:min(82vw,390px);aspect-ratio:1;margin:10px auto;border:2px solid #a98b5c';preview.innerHTML=snap.game.board.map((row,r)=>row.map((piece,c)=>`<div style="background:${(r+c)%2?'#302a27':'#d7c4a5'};display:grid;place-items:center;font-size:clamp(17px,4vw,30px);color:${piece?(piece.color==='w'?'#fff':'#090909'):'transparent'};text-shadow:${piece?(piece.color==='w'?'0 1px 3px #000':'0 1px 2px #fff'):'none'}">${piece?GLYPH[piece.color][piece.type]:'.'}</div>`).join('')).join('');$('eventControls').append(preview);
+    const preview=document.createElement('div');preview.className='time-reversal-preview';preview.style.cssText='display:grid;grid-template-columns:repeat(8,minmax(16px,1fr));width:min(54vw,300px);aspect-ratio:1;margin:6px auto;border:2px solid #a98b5c';preview.innerHTML=snap.game.board.map((row,r)=>row.map((piece,c)=>`<div style="background:${(r+c)%2?'#302a27':'#d7c4a5'};display:grid;place-items:center;font-size:clamp(17px,4vw,30px);color:${piece?(piece.color==='w'?'#fff':'#090909'):'transparent'};text-shadow:${piece?(piece.color==='w'?'0 1px 3px #000':'0 1px 2px #fff'):'none'}">${piece?GLYPH[piece.color][piece.type]:'.'}</div>`).join('')).join('');$('eventControls').append(preview);
     const row=document.createElement('div');row.style.cssText='display:flex;gap:10px;justify-content:center;flex-wrap:wrap;width:100%';const reverse=document.createElement('button');reverse.className='black-choice';reverse.textContent='↶ REVERSE';reverse.disabled=timeReversalCursor<=0;reverse.onclick=()=>{timeReversalCursor=Math.max(0,timeReversalCursor-1);drawTimeReversalPreview(id);};const confirm=document.createElement('button');confirm.className='black-choice';confirm.textContent='✓ CONFIRM POSITION';confirm.onclick=()=>{if(mode==='online'){activeRandomEvent.phase='confirming';$('eventControls').innerHTML='';$('eventMessage').textContent='Position locked. Restoring the shared timeline…';socket.emit('timeReversalConfirm',{id,index:timeReversalCursor});}else{applyTimeReversal(timeReversalCursor);}};row.append(reverse,confirm);$('eventControls').append(row);
   }
   function applyTimeReversal(index){
@@ -448,9 +430,9 @@
   function beginSacrificeEvent(data){
     eventPaused=true;activeRandomEvent={id:data.id,color:data.color,type:'sacrifice',phase:'select'};
     const root=$('eventCinema');root.classList.remove('hidden','tsunami-mode');root.classList.add('sacrifice-mode');$('rouletteWheel').classList.add('hidden');$('rouletteBall').classList.add('hidden');
-    $('eventTitle').textContent='THE BLOOD OATH';$('eventOutcome').textContent='THE ALTAR IS WAITING';$('eventMessage').textContent=data.color===myColor?'THE ALTAR DEMANDS A LIFE. Choose one of your pieces. An enemy piece of equal rank will be claimed in return.':'A blood oath has been invoked. '+names[data.color].toUpperCase()+' must choose a piece. One of your matching pieces will be taken.';
+    $('eventTitle').textContent='THE BLOOD OATH';$('eventOutcome').textContent='THE ALTAR IS WAITING';$('eventMessage').textContent=data.color===myColor?'THE ALTAR DEMANDS A LIFE. Choose one of your pieces. A random enemy piece of the same type will be claimed — it can be on either side of the board.':'A blood oath has been invoked. '+names[data.color].toUpperCase()+' must choose a piece. A random one of your pieces of the same type will be taken, from either side of the board.';
     $('eventControls').innerHTML='';
-    if(data.color===myColor){const choices=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color===myColor&&['p','n','b','r','q'].includes(p.type))choices.push({r,c,p});}if(!choices.length){$('eventOutcome').textContent='NO ELIGIBLE PIECES';return;}choices.forEach(({r,c,p})=>{const b=document.createElement('button');b.className='black-choice sacrifice-choice';b.innerHTML=`<span class="sacrifice-piece">${GLYPH[myColor][p.type]}</span><span>${PIECE_NAME[p.type].toUpperCase()}<small> ${String.fromCharCode(97+c)}${8-r} · OFFER THIS PIECE</small></span>`;b.onclick=()=>{if(!activeRandomEvent||activeRandomEvent.phase!=='select')return;activeRandomEvent.phase='waiting';$('eventControls').innerHTML='';$('eventOutcome').textContent='THE OATH HAS BEEN SEALED';$('eventMessage').textContent=`The ${PIECE_NAME[p.type]} has been offered. The altar is choosing its equal on the enemy side…`;const opponents=[];for(let y=0;y<8;y++)for(let x=0;x<8;x++){const q=game.board[y][x];if(q&&q.color!==myColor&&q.type===p.type)opponents.push({r:y,c:x,type:q.type});}emitEvent('sacrificeChoose',{id:data.id,own:{r,c},pieceType:p.type,opponents});};$('eventControls').append(b);});}
+    if(data.color===myColor){const choices=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=game.board[r][c];if(p&&p.color===myColor&&['p','n','b','r','q'].includes(p.type))choices.push({r,c,p});}if(!choices.length){$('eventOutcome').textContent='NO ELIGIBLE PIECES';return;}choices.forEach(({r,c,p})=>{const b=document.createElement('button');b.className='black-choice sacrifice-choice';b.innerHTML=`<span class="sacrifice-piece">${GLYPH[myColor][p.type]}</span><span>${PIECE_NAME[p.type].toUpperCase()}<small> OFFER THIS PIECE</small></span>`;b.onclick=()=>{if(!activeRandomEvent||activeRandomEvent.phase!=='select')return;activeRandomEvent.phase='waiting';$('eventControls').innerHTML='';$('eventOutcome').textContent='THE OATH HAS BEEN SEALED';$('eventMessage').textContent=`The ${PIECE_NAME[p.type]} has been offered. The altar is choosing randomly from ALL enemy pieces of this type — left or right…`;const opponents=[];for(let y=0;y<8;y++)for(let x=0;x<8;x++){const q=game.board[y][x];if(q&&q.color!==myColor&&q.type===p.type)opponents.push({r:y,c:x,type:q.type});}emitEvent('sacrificeChoose',{id:data.id,own:{r,c},pieceType:p.type,opponents});};$('eventControls').append(b);});}
     updateUI();
   }
   function applySacrificeResult(data){
@@ -458,7 +440,7 @@
       $('eventOutcome').textContent='THE ALTAR CLAIMS BOTH';$('eventMessage').textContent='The chosen piece and its equal are being consumed…';
       animateEventSquares([data.ownSquare,data.opponentSquare],'event-vanish',1150).then(()=>{
         const a=game.board[data.ownSquare.r][data.ownSquare.c],b=game.board[data.opponentSquare.r][data.opponentSquare.c];
-        if(a&&b){game.board[data.ownSquare.r][data.ownSquare.c]=null;game.board[data.opponentSquare.r][data.opponentSquare.c]=null;captured[data.color].push(a);captured[data.color==='w'?'b':'w'].push(b);renderBoard();updateUI();$('eventOutcome').textContent='EQUAL SACRIFICE COMPLETE';$('eventMessage').textContent=`${names[data.color]} sacrificed a ${PIECE_NAME[data.pieceType]}; an opposing ${PIECE_NAME[data.pieceType]} vanished with it.`;}
+        if(a&&b){game.board[data.ownSquare.r][data.ownSquare.c]=null;game.board[data.opponentSquare.r][data.opponentSquare.c]=null;captured[data.color].push(a);captured[data.color==='w'?'b':'w'].push(b);renderBoard();updateUI();$('eventOutcome').textContent='EQUAL SACRIFICE COMPLETE';$('eventMessage').textContent=`${names[data.color]} sacrificed a ${PIECE_NAME[data.pieceType]}; a randomly chosen opposing ${PIECE_NAME[data.pieceType]} vanished with it, regardless of its board position.`;}
       });
     } else {$('eventOutcome').textContent='NO MATCHING PIECE';$('eventMessage').textContent='The opponent has no living piece of the same type, so no sacrifice was made.';}
     setTimeout(()=>{if(!activeRandomEvent||activeRandomEvent.id!==data.id)return;$('eventCinema').classList.add('hidden');$('eventCinema').classList.remove('sacrifice-mode');$('rouletteWheel').classList.remove('hidden');$('rouletteBall').classList.remove('hidden');eventPaused=false;activeRandomEvent=null;if(mode==='local')myColor=localEventSavedColor;clock.last=Date.now();updateUI();revealQueuedBoardEffects();},3600);
@@ -584,7 +566,7 @@
       // when the match uses an unlimited chess clock. Only decrement the
       // visible chess clock when a finite time control is selected.
       if(mode==='online'&&socket&&game.turn===myColor)socket.emit('clockLoss',{seconds:elapsed});
-      if(mode==='local'&&unoReverseMovesLeft===0){const side=game.turn;localEventProgress[side]+=elapsed;if(localEventProgress[side]>=30){localEventProgress[side]-=30;beginLocalRandomEvent();return;}}
+      if(mode==='local'){const side=game.turn;localEventProgress[side]+=elapsed;if(localEventProgress[side]>=30){localEventProgress[side]-=30;beginLocalRandomEvent();return;}}
       if(settings.minutes>0){
         clock[game.turn]=Math.max(0,clock[game.turn]-elapsed);
         if(clock[game.turn]<=0){clock[game.turn]=0;gameOver=true;stopClock();const winner=game.turn==='w'?'Black':'White';const msg=`Time out — ${winner} wins.`;updateUI();if(mode==='online'&&socket)socket.emit('gameEnd',{title:msg});showEndModal(msg);return;}

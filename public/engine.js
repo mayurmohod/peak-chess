@@ -3,12 +3,9 @@
   const TYPES = ['p', 'n', 'b', 'r', 'q', 'k'];
   const LABELS = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
   const ICONS = { p: 'P', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K' };
-  // Use the solid chess glyphs for White and outline glyphs for Black.
-  // This compensates for the symbol-font rendering used by the match board,
-  // so the bottom White army is visibly light and the top Black army dark.
   const GLYPHS = {
-    w: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' },
-    b: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' }
+    w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
+    b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟︎' }
   };
   const knightSteps = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
   const kingSteps = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];

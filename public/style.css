@@ -210,3 +210,20 @@
 }
 @media(prefers-reduced-motion:reduce){.board-wrap.resign-tumble,.resign-falling-piece{animation-duration:.01ms!important}}
 .time-reversal-preview{overflow:hidden;border-radius:10px;box-shadow:0 12px 34px #0009;touch-action:pan-y}.time-reversal-preview>div{aspect-ratio:1/1;min-width:0;line-height:1}.event-controls .black-choice:disabled{opacity:.4;cursor:not-allowed}@media(max-width:600px){.time-reversal-preview{width:min(84vw,340px)!important}.event-card{max-height:92dvh;overflow-y:auto;padding-bottom:18px}.event-controls{gap:8px}.event-controls button{min-height:44px}}
+
+/* V3.6: keep the complete Time Reversal picker reachable on desktop and mobile */
+.event-cinema{padding:10px;overflow:hidden}
+.event-cinema .event-card{max-height:calc(100dvh - 20px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:18px 18px}
+.event-cinema .event-card h2{font-size:clamp(25px,5vw,40px);line-height:1.08;margin:7px 0}
+.event-cinema .event-card p{margin:8px 0;line-height:1.35}
+.event-cinema .event-card .event-controls{margin:9px 0;gap:8px}
+.event-cinema .event-card .event-controls button{padding:11px 18px;min-height:44px}
+.event-cinema .time-reversal-preview{width:min(54vw,300px)!important;margin:6px auto!important}
+@media(max-width:600px){
+ .event-cinema{padding:6px;place-items:center}
+ .event-cinema .event-card{width:min(100%,480px);max-height:calc(100dvh - 12px);padding:13px 11px;border-radius:14px}
+ .event-cinema .event-card h2{font-size:clamp(23px,7vw,31px);margin:6px 0}
+ .event-cinema .event-card p{font-size:12px;line-height:1.35}
+ .event-cinema .time-reversal-preview{width:min(68vw,250px)!important}
+ .event-cinema .event-controls button{padding:10px 12px;font-size:13px}
+}
